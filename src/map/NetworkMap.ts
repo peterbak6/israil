@@ -97,6 +97,8 @@ export class NetworkMap {
   /** centre of the drawn network at the current slider value (pre-zoom): panning keeps it on screen */
   private bounds: [number, number, number, number] = [0, 0, 0, 0]; // network box at the current t, pre-zoom
   private lastBgTap = { t: 0, x: 0, y: 0 };
+  private dotXY = new Map<string, Pt>(); // each dot's screen position, as last drawn
+  private pillG!: SVGGElement; // black pills behind the selected stations' names
   private probe: SVGTextElement | null = null;
   private ro: ResizeObserver;
 
@@ -128,6 +130,17 @@ export class NetworkMap {
       .constrain((tr) => this.constrain(tr))
       .on("zoom", (ev) => { this.view = ev.transform; this.render(); });
     select(this.svg).call(this.zoomer).on("dblclick.zoom", null); // double click/tap is used to clear, not to zoom
+    // A tap picks the nearest station within reach of a finger (a dot, or the bar joining a station's dots), even
+    // when it lands on a line; only a tap with no station near reaches the lines and the empty map. Labels pick
+    // their own station. (Dragging to pan does not get here: d3-zoom swallows the click after a drag.)
+    this.svg.addEventListener("click", (ev) => {
+      if ((ev.target as Element).closest?.(".lbl")) return;
+      const id = this.stationAt(ev);
+      if (!id) return;
+      ev.stopPropagation(); // the station wins over the line or dot under the pointer
+      if ((ev as PointerEvent).pointerType !== "mouse") this.hoverStation(id, ev);
+      this.cb.onStation(id);
+    }, true);
     // A single tap on empty map space does nothing (it was too easy to clear a selection by accident);
     // a double tap or double click there clears it.
     this.svg.addEventListener("click", (ev) => {
@@ -241,6 +254,7 @@ export class NetworkMap {
       });
       this.dotEls.set(c.id, d);
     }
+    this.pillG = el("g", "pills", this.g.labels) as SVGGElement; // first in the group, so below the names
     for (const s of net.stations) {
       const t = el("text", "lbl", this.g.labels);
       t.setAttribute("direction", "ltr");
@@ -382,6 +396,7 @@ export class NetworkMap {
     for (const c of this.net.copies) P.set(c.id, this.V(lerp(this.A.get(c.id)!, this.B.get(c.id)!, this.t)));
     const r = this.r();
     for (const [id, d] of this.dotEls) { const p = P.get(id)!; d.setAttribute("cx", String(p[0])); d.setAttribute("cy", String(p[1])); d.setAttribute("r", String(r)); }
+    this.dotXY = P;
     for (const [pair, ids] of this.linkEls) { const s = pts(ids.map((i) => P.get(i)!)); pair.forEach((e) => e.setAttribute("points", s)); }
     // Lines: interpolate every resampled point, then cut spans (whole lines, trip legs) out of it.
     const S = SEGMENT_POINTS - 1, full = new Map<string, Pt[]>();
@@ -410,9 +425,37 @@ export class NetworkMap {
         });
       }
     }
+    this.drawPills();
     this.g.land.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
     this.g.land.style.opacity = this.t >= 1 ? "1" : "0";
     this.drawCities();
+  }
+
+  /** A black pill behind the names of the picked stations, From and To (the name turns white, see .lbl.picked). */
+  private drawPills() {
+    this.pillG.textContent = "";
+    if (!this.labelsOn) return;
+    for (const t of this.lblEls.values()) {
+      if (!t.classList.contains("picked") || !t.textContent) continue;
+      const b = t.getBBox(), px = 4, py = 1.5, h = b.height + 2 * py;
+      const rc = el("rect", "pill", this.pillG);
+      for (const [k, v] of Object.entries({ x: b.x - px, y: b.y - py, width: b.width + 2 * px, height: h, rx: Math.min(h / 2, 7) }))
+        rc.setAttribute(k, String(v));
+    }
+  }
+
+  /** The station nearest to a click or tap, if one is within reach: about a fingertip on touch, a few pixels
+   *  around the dot with a mouse. Distance is to the station's dots and to the bar joining them. */
+  private stationAt(ev: MouseEvent): string | null {
+    if (!this.dotXY.size) return null;
+    const box = this.svg.getBoundingClientRect(), x = ev.clientX - box.left, y = ev.clientY - box.top;
+    const reach = (ev as PointerEvent).pointerType === "mouse" ? this.r() + 6 : 24;
+    let best: string | null = null, bd = reach;
+    const near = (id: string, d: number) => { if (d <= bd) { bd = d; best = id; } };
+    for (const [cid, p] of this.dotXY) near(cid.split(".")[0], Math.hypot(p[0] - x, p[1] - y));
+    for (const [, ids, sid] of this.linkEls)
+      for (let i = 1; i < ids.length; i++) near(sid, segDist([x, y], this.dotXY.get(ids[i - 1])!, this.dotXY.get(ids[i])!));
+    return best;
   }
 
   /** The network's bounding box as drawn at the current slider value (pre-zoom). */
@@ -559,6 +602,7 @@ export class NetworkMap {
     for (const [id, t] of this.lblEls) {
       t.classList.toggle("hl", !!f?.labels.has(id));
       t.classList.toggle("sel", sel.has(id));
+      t.classList.toggle("picked", this.sel.includes(id)); // the picked From and To: name on a black pill
     }
   }
 
@@ -590,3 +634,10 @@ export class NetworkMap {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Distance from point p to the segment a–b. */
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const u = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy);
+}

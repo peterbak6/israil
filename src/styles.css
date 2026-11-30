@@ -148,6 +148,9 @@ svg.map:active { cursor: grabbing; }
 .labels.journey .lbl:not(.hl) { opacity: 0; pointer-events: none; } /* journey mode: only the route's stations */
 .labels.journey .lbl.hl:not(.sel) { fill: #8a8f99; } /* stops on the way: grey; origin, changes, destination: dark */
 .labels .lbl.sel { opacity: 1; fill: #000; } /* no bold: it would change the measured label width */
+/* the picked From and To: white name on a black pill (drawn behind it, see drawPills) */
+.labels .lbl.picked { opacity: 1; fill: #fff; stroke: none; }
+.labels .pill { fill: #111; pointer-events: none; }
 .lbl.probe { visibility: hidden; pointer-events: none; }
 .labels[style*="display: none"] .lbl { pointer-events: none; }
 .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: none; max-width: 240px; }
