@@ -86,10 +86,22 @@ export function Planner(p: Props) {
           <span>{fmtDay(when.date)}</span>
           <input type="date" aria-label="Day" value={ymdToInput(when.date)} min={ymdToInput(minDate)} max={p.feedEnd ? ymdToInput(p.feedEnd) : undefined}
             onClick={(e) => { try { (e.target as HTMLInputElement).showPicker?.(); } catch { /* not supported: native behaviour */ } }}
-            onChange={(e) => e.target.value && p.onWhen(inputToYmd(e.target.value), when.isNow ? null : when.min)} />
+            onChange={(e) => {
+              // iPhone Safari can report a change without one (e.g. when the picker closes): ignore those
+              if (!e.target.value || inputToYmd(e.target.value) === when.date) return;
+              const ymd = inputToYmd(e.target.value);
+              // choosing a day keeps the time shown at that moment, so the list stays put (with the time still
+              // following the clock, it would re-open at the new minute every minute); today while on "now" stays now
+              if (when.isNow && ymd === p.now.date) p.onWhen(null, null);
+              else p.onWhen(ymd, when.min);
+            }} />
         </label>
         <input type="time" aria-label="Time" value={fmtTime(when.min)}
-          onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!isNaN(h)) p.onWhen(when.date === p.now.date && when.isNow ? null : when.date, h * 60 + (m || 0)); }} />
+          onChange={(e) => {
+            if (e.target.value === fmtTime(when.min)) return; // no real change (iPhone Safari can report one)
+            const [h, m] = e.target.value.split(":").map(Number);
+            if (!isNaN(h)) p.onWhen(when.date === p.now.date && when.isNow ? null : when.date, h * 60 + (m || 0));
+          }} />
         <button className="ghost" disabled={when.isNow} onClick={() => p.onWhen(null, null)}>Now</button>
       </div>
       {complete && (p.opt.maxChanges !== DEFAULT_SEARCH.maxChanges || p.opt.minChange !== DEFAULT_SEARCH.minChange) && (
@@ -117,7 +129,10 @@ function JourneyList(p: Props) {
     if (!el || !days) return;
     if (listScroll.key === searchKey) el.scrollTop = listScroll.top;
     else if (nowMark.current) el.scrollTop = nowMark.current.offsetTop - el.offsetTop - 8;
+    // remember the position now: the scroll event comes later, and a second run of this effect (a remount, or
+    // React's double run in development) would otherwise restore the old position
     listScroll.key = searchKey;
+    listScroll.top = el.scrollTop;
   }, [searchKey, !!days]);
 
   if (p.ttError) return <p className="hint">Timetable not available ({p.ttError}), so no trains can be shown.</p>;
