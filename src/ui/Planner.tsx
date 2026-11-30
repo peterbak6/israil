@@ -102,7 +102,11 @@ export function Planner(p: Props) {
             const [h, m] = e.target.value.split(":").map(Number);
             if (!isNaN(h)) p.onWhen(when.date === p.now.date && when.isNow ? null : when.date, h * 60 + (m || 0));
           }} />
-        <button className="ghost" disabled={when.isNow} onClick={() => p.onWhen(null, null)}>Now</button>
+        {/* back to the current day and time: a clock, the size of the star button */}
+        <button className="icon now" aria-label="Now" title="Now" disabled={when.isNow} onClick={() => p.onWhen(null, null)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+        </button>
       </div>
       {complete && (p.opt.maxChanges !== DEFAULT_SEARCH.maxChanges || p.opt.minChange !== DEFAULT_SEARCH.minChange) && (
         // a filtered list should never be a surprise (the limits are set in the gear menu)
