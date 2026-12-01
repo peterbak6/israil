@@ -299,13 +299,16 @@ The header (title, undo ↺, settings ⚙) is on every page.
 ### 4.1 Selecting
 
 - **Slider:** schematic ⇄ geographic.
-- **Zoom:** + and − (two steps: 1×, 2×, 4×), pinch or wheel. **Pan** by dragging, until the edge of the network
+- **Zoom:** + and − (three steps: 1×, 2×, 4×, 8×), pinch or wheel. **Pan** by dragging, until the edge of the network
   (with room for its labels) reaches the edge of the screen: every station can be reached, and the network never
   leaves the screen. The limit follows the slider, since the schematic is wider than the geography.
 - **Hover** a line to highlight it with its stations; hover a station to highlight every line through it.
 - **Tap a station** (dot or label): the first is From, the second To. A chip at the top shows the selection.
-- **Undo** (↺, the chip's ✕, double tap on empty map space, or Esc) goes back one step: ends a trip, else unpicks
-  the trip, else clears the stations. A single tap on empty space does nothing.
+- **Undo** (↺, the chip's ✕, double tap on empty map space, or Esc) goes back one step: unpicks the trip, else
+  clears the stations. A single tap on empty space does nothing. A trip in progress is never ended this way, only
+  with **■ Stop**.
+- **Reopening:** the app comes back where it was after a reload or an accidental close (stations, picked trip, day
+  and time, a trip in progress, slider, zoom and pan, open page), for 12 hours. The location is not stored.
 - **Settings:** station names (English, עברית, off), label and dot size, most changes (direct, 1, 2), minimum time to
   change (0–10 min). Saved in the browser.
 
@@ -323,8 +326,9 @@ options in the list. Below the list the app names the Ministry timetable it uses
 departure and the minutes in between; the first is ticked, or the one chosen last time for this direction. The map
 shows only this trip. "Show stops" lists every stop with its time.
 
-**4 · ▶ Start.** The map opens (phone), zooms to the trip and glides to 100%; the marker follows the position. The
-Trips page now shows the trip in progress: trains and stops, the current train stressed, and End.
+**4 · ▶ Start.** The map opens (phone), zooms to the trip and glides to 100%; the marker follows the position, and
+a target button next to + and − centres the map on it (keeping the zoom). The chip on the map and the Trips page,
+which now shows the trip in progress (trains and stops, the current train stressed), both have **■ Stop**.
 
 **How the trips are found.**
 

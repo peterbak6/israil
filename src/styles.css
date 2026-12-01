@@ -105,6 +105,7 @@ main.schem { background: var(--bg); }
 .attrib a { color: inherit; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
 .zoom button { width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; background: #fff; color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.zoom button.recenter { display: grid; place-items: center; color: #1f6feb; margin-bottom: 6px; }
 
 /* settings */
 .settings { position: relative; }
@@ -189,18 +190,25 @@ button.unstar { width: 42px; flex: none; color: #c98a00; }
 .sel-chip { position: absolute; left: 12px; top: 58px; cursor: pointer; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 80px); background: rgba(255,255,255,.95); color: var(--ink); border: 1px solid var(--line); border-radius: 18px; padding: 5px 8px 5px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
 .sel-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sel-chip b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #eef0f3; font-size: 12px; flex: none; }
+/* a trip in progress: the chip is not a button; only Stop ends the trip */
+.sel-chip.go { cursor: default; padding: 4px 4px 4px 12px; }
+button.stop { display: inline-flex; align-items: center; gap: 6px; flex: none; background: #c92a2a; border-color: #c92a2a; color: #fff; border-radius: 14px; padding: 4px 10px; font-size: 13px; }
+button.stop i { width: 9px; height: 9px; background: #fff; border-radius: 1px; }
 .cities { pointer-events: none; }
 .city-dot { fill: #8b8f97; stroke: #fff; stroke-width: 1; }
 .city { fill: #6b7079; font-style: italic; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 2.5px; stroke-linejoin: round; }
 .city.big { fill: #4b5059; font-weight: 600; }
 
 @media (max-width: 760px) {
-  .morph { gap: 6px; padding: 6px 8px; }
+  /* a taller slider for fingers: the whole 28 px high box takes the touch (still clear of the 56 px band) */
+  .morph { gap: 6px; padding: 4px 8px; }
+  .morph input { height: 28px; margin: 0; }
   .morph span { display: none; }
   html, body { overflow: hidden; overscroll-behavior: none; overscroll-behavior-x: none; }
   /* one page per screen: 1 the map; 2 favourites, 3 trips or the trip in progress (header buttons or swipe) */
-  .app { grid-template-columns: 1fr; grid-template-rows: 48px 1fr; }
-  header { padding: 0 8px 0 12px; }
+  /* a little room above the header buttons, so the phone's status bar area does not fade them */
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  header { min-height: 48px; padding: max(10px, env(safe-area-inset-top)) 8px 6px 12px; }
   .brand b { font-size: 17px; }
   .brand .logo { width: 24px; height: 24px; }
   .app > aside, .app > main { grid-area: 2 / 1; }

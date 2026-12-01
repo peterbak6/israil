@@ -6,8 +6,8 @@ import { blockAt, labelLines, placeCities, placeGeographic, placementOrder, sche
 import { TRAIN_COLORS, type Piece } from "../core/route";
 
 const NS = "http://www.w3.org/2000/svg";
-/** Most zoom: two doubling steps from the full view (1x, 2x, 4x). */
-export const ZOOM_MAX = 4;
+/** Most zoom: three doubling steps from the full view (1x, 2x, 4x, 8x). */
+export const ZOOM_MAX = 8;
 const el = <K extends keyof SVGElementTagNameMap>(tag: K, cls?: string, parent?: Element) => {
   const e = document.createElementNS(NS, tag);
   if (cls) e.setAttribute("class", cls);
@@ -41,6 +41,8 @@ export interface MapCallbacks {
   onStation(id: string): void;
   /** empty map was clicked/tapped */
   onBackground(): void;
+  /** the map was zoomed or panned (to keep the view across a reload) */
+  onView?(v: { x: number; y: number; k: number }): void;
 }
 
 /**
@@ -98,6 +100,7 @@ export class NetworkMap {
   private bounds: [number, number, number, number] = [0, 0, 0, 0]; // network box at the current t, pre-zoom
   private lastBgTap = { t: 0, x: 0, y: 0 };
   private dotXY = new Map<string, Pt>(); // each dot's screen position, as last drawn
+  private panAnim = 0; // the glide of centerOnMe()
   private pillG!: SVGGElement; // black pills behind the selected stations' names
   private probe: SVGTextElement | null = null;
   private ro: ResizeObserver;
@@ -123,12 +126,12 @@ export class NetworkMap {
     host.appendChild(this.meLbl);
     this.build();
 
-    // Zoom: two steps (1x, 2x, 4x). Panning stops where the network's edge reaches the screen's edge (see constrain()).
+    // Zoom: three steps (1x, 2x, 4x, 8x). Panning stops where the network's edge reaches the screen's edge (see constrain()).
     this.zoomer = zoom<SVGSVGElement, unknown>()
       .scaleExtent([1, ZOOM_MAX])
       .clickDistance(5)
       .constrain((tr) => this.constrain(tr))
-      .on("zoom", (ev) => { this.view = ev.transform; this.render(); });
+      .on("zoom", (ev) => { this.view = ev.transform; this.render(); this.cb.onView?.({ x: ev.transform.x, y: ev.transform.y, k: ev.transform.k }); });
     select(this.svg).call(this.zoomer).on("dblclick.zoom", null); // double click/tap is used to clear, not to zoom
     // A tap picks the nearest station within reach of a finger (a dot, or the bar joining a station's dots), even
     // when it lands on a line; only a tap with no station near reaches the lines and the empty map. Labels pick
@@ -215,6 +218,26 @@ export class NetworkMap {
   }
   zoomBy(k: number) { select(this.svg).call(this.zoomer.scaleBy, k); }
   resetZoom() { select(this.svg).call(this.zoomer.transform, zoomIdentity); }
+  /** Restore a view (zoom and pan); the pan limit applies, so a view saved on another screen size is clamped. */
+  setView(v: { x: number; y: number; k: number }) {
+    select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(v.x, v.y).scale(Math.max(1, Math.min(ZOOM_MAX, v.k))));
+  }
+  /** Pan so the position marker is in the middle of the map (below the slider bar), keeping the zoom; a short
+   *  glide. The pan limit still applies, so near the network's edge the marker may stay off centre. */
+  centerOnMe() {
+    const m = this.me, w = this.host.clientWidth, h = this.host.clientHeight;
+    if (!m || !this.journey?.pieces[m.piece] || !w || !h) return;
+    const q = this.routePoint(m.piece, m.frac * (SEGMENT_POINTS - 1)), k = this.view.k, TOP = 56;
+    const x1 = w / 2 - k * q[0], y1 = TOP + (h - TOP) / 2 - k * q[1], x0 = this.view.x, y0 = this.view.y;
+    const t0 = performance.now(), ms = 300;
+    cancelAnimationFrame(this.panAnim);
+    const step = (now: number) => {
+      const u = Math.min(1, (now - t0) / ms), e = u * (2 - u); // ease out
+      select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e).scale(k));
+      if (u < 1) this.panAnim = requestAnimationFrame(step);
+    };
+    this.panAnim = requestAnimationFrame(step);
+  }
 
   // ---------- construction ----------
   private r() { return this.fs * 0.43; }

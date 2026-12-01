@@ -24,7 +24,7 @@ export function JourneyPanel(p: Props) {
           <b>{p.name(first.run.st[first.i])} → {p.name(last.run.st[last.j])}</b>
           <div className="m small">{fmtDay(p.ymd)} · {fmtTime(first.run.dep[first.i])} – {fmtTime(last.run.arr[last.j])} · scheduled</div>
         </div>
-        <button className="ghost" onClick={p.onEnd}>End</button>
+        <button className="stop" onClick={p.onEnd} aria-label="Stop the trip"><i aria-hidden="true" />Stop</button>
       </div>
       <LegList legs={p.legs} name={p.name} highlight={p.leg} />
     </div>

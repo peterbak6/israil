@@ -5,6 +5,7 @@ import { loadTimetable, type Timetable } from "./data/timetable";
 import { changeCombos, comboWith, legsVia, planDays, preferredCombo } from "./core/journeys";
 import { NetGraph, optionsOf, pieceShape, pointAlong, routeOf, snapToRoute } from "./core/route";
 import { loadPlanner, nextOd, savePlanner, toggleSaved, type Od } from "./core/planner";
+import { loadSession, saveSession, type View } from "./core/session";
 import { daysBetween, fmtDur, fmtTime, israelNow } from "./core/time";
 import { easeInOut } from "./core/geometry";
 import { MapView, type MapHandle } from "./map/MapView";
@@ -29,12 +30,14 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [tt, setTt] = useState<Timetable | null>(null);
   const [ttError, setTtError] = useState<string | null>(null);
-  const [t, setT] = useState(0);
+  // the session kept across a reload or an accidentally closed app (stations, trip, slider, map view, page)
+  const [restored] = useState(() => loadSession());
+  const [t, setT] = useState(restored?.t ?? 0);
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [store, setStore] = useState(loadPlanner);
-  const [od, setOd] = useState<Od>({ from: null, to: null });
-  const [pick, setPick] = useState<Pick | null>(null);
-  const [mode, setMode] = useState<"plan" | "go">("plan");
+  const [od, setOd] = useState<Od>(restored?.od ?? { from: null, to: null });
+  const [pick, setPick] = useState<Pick | null>(restored?.pick ?? null);
+  const [mode, setMode] = useState<"plan" | "go">(restored?.mode ?? "plan");
   const [now, setNow] = useState(() => israelNow());
   const [pos, setPos] = useState<{ lon: number; lat: number } | null>(null);
   // Pages. Phone: 1 map, 2 favourites, 3 trips (replaced by the trip in progress after the start button); each
@@ -42,13 +45,17 @@ export default function App() {
   // trip. Desktop: the map is always visible; the side panel shows the favourites while nothing is selected and
   // the trips once a station is picked.
   const desktop = useDesktop();
-  const [screen, setScreen] = useState<Screen>(1);
+  const [screen, setScreen] = useState<Screen>(restored?.screen ?? 1);
   // counts up when trips for newly selected stations are ready, to make the timetable button pulse (phone)
   const [pulse, setPulse] = useState(0);
   // day and time the trip list is for; null = today / now
-  const [whenSel, setWhenSel] = useState<{ date: string | null; min: number | null }>({ date: null, min: null });
+  const [whenSel, setWhenSel] = useState<{ date: string | null; min: number | null }>(() => {
+    const w = restored?.whenSel, today = israelNow().date;
+    // a chosen day that has passed is dropped (with its time)
+    return w && (w.date === null || w.date >= today) ? w : { date: null, min: null };
+  });
   // the list's day; frozen during a journey so passing midnight doesn't drop the journey
-  const [goDate, setGoDate] = useState<string | null>(null);
+  const [goDate, setGoDate] = useState<string | null>(restored?.goDate ?? null);
   const listDate = goDate ?? whenSel.date ?? now.date;
   const when = { date: listDate, min: whenSel.min ?? now.min, isNow: whenSel.date === null && whenSel.min === null };
   const anim = useRef(0);
@@ -69,8 +76,10 @@ export default function App() {
     return () => a.removeEventListener("touchmove", move);
   });
   const mapRef = useRef<MapHandle>(null);
-  const planT = useRef(0);
-  const endAt = useRef<number | null>(null); // when a trip in progress ends by itself (minutes, the trip's day)
+  const planT = useRef(restored?.planT ?? 0);
+  const endAt = useRef<number | null>(restored?.endAt ?? null); // when a trip in progress ends by itself (minutes, the trip's day)
+  const view = useRef<View | null>(restored?.view ?? null); // the map's zoom and pan, kept with the session
+  const keepView = useRef(!!restored?.view); // a restored view is not replaced by the first automatic framing
   // whether the page can be seen (not in the background, screen not off)
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
@@ -211,6 +220,7 @@ export default function App() {
   }, [mode, now, pick]); // eslint-disable-line react-hooks/exhaustive-deps
   // frame the journey as it will look at the end of the glide (and after the screen's new size on phones)
   useEffect(() => {
+    if (keepView.current) { keepView.current = false; return; }
     if (mode !== "go") { mapRef.current?.resetZoom(); return; }
     const id = setTimeout(() => mapRef.current?.fitJourney(1), 150);
     return () => clearTimeout(id);
@@ -249,13 +259,34 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  /** The ✕ on the map (or a double tap on empty space) undoes the latest step: a trip in progress, else a
-   * picked trip, else the selected stations. */
+  /** The ✕ on the map, ↺, Esc or a double tap on empty space undo the latest step: unpick the trip, else clear
+   * the selected stations. A trip in progress is never ended this way, only with its Stop button. */
   function clear() {
-    if (mode === "go") end();
-    else if (pick) setPick(null);
+    if (mode === "go") return;
+    if (pick) setPick(null);
     else changeOd({ from: null, to: null });
   }
+
+  // ----- keep the session (see core/session.ts) -----
+  // written shortly after a change (the slider and the map move many times a second), and at once when the page
+  // goes to the background, since a phone may close it there without warning
+  const persist = useRef(() => {});
+  persist.current = () => saveSession({ od, pick, whenSel, mode, goDate, planT: planT.current, endAt: endAt.current, t, view: view.current, screen });
+  const saveTimer = useRef(0);
+  const persistSoon = () => { clearTimeout(saveTimer.current); saveTimer.current = window.setTimeout(() => persist.current(), 400); };
+  useEffect(persistSoon, [od, pick, whenSel, mode, goDate, t, screen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!visible) persist.current(); }, [visible]);
+  useEffect(() => {
+    const out = () => persist.current();
+    window.addEventListener("pagehide", out);
+    return () => window.removeEventListener("pagehide", out);
+  }, []);
+  // a restored trip that is not in the (possibly newer) timetable any more is dropped
+  useEffect(() => {
+    if (!tt || !days || !pick || journey) return;
+    setPick(null);
+    if (mode === "go") { setMode("plan"); setGoDate(null); endAt.current = null; }
+  }, [tt, days, pick, journey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="status">Could not load data: {error}</div>;
   if (!data) return <div className="status">Loading…</div>;
@@ -282,10 +313,10 @@ export default function App() {
       <header>
         <div className="brand"><img className="logo" src="/favicon.svg" alt="" width="28" height="28" /><b>Israil</b><span>the map ⇄ the track</span></div>
         <div className="hdr-btns">
-          {/* undo the latest step: end the trip, else unpick the trip, else clear the stations */}
-          <button className="undo" onClick={clear} disabled={!chip}
-            aria-label={mode === "go" ? "End the trip" : pick ? "Unpick the trip" : "Clear the selected stations"}
-            title={mode === "go" ? "End the trip" : pick ? "Unpick the trip" : "Clear the stations"}>
+          {/* undo the latest step: unpick the trip, else clear the stations (not during a trip) */}
+          <button className="undo" onClick={clear} disabled={!chip || mode === "go"}
+            aria-label={pick ? "Unpick the trip" : "Clear the selected stations"}
+            title={pick ? "Unpick the trip" : "Clear the stations"}>
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M4 4v6h6M4.6 15a8 8 0 1 0 1.9-8.3L4 10" /></svg>
           </button>
           {!desktop && <PageNav page={page} items={pages} onPage={setScreen} pulse={pulse} />}
@@ -316,7 +347,7 @@ export default function App() {
         <MapView ref={mapRef} network={data.network} basemap={data.basemap} tracks={data.tracks} places={data.places} t={t} size={settings.size} lang={settings.lang}
           selection={selection} journey={mapJourney ?? options} me={mode === "go" ? me : null}
           onStation={(id) => { if (mode === "plan") changeOd(nextOd(od, id)); }}
-          onBackground={clear} />
+          onBackground={clear} initialView={restored?.view} onView={(v) => { view.current = v; persistSoon(); }} />
         <div className="morph">
           <span>Schematic</span>
           <input type="range" min={0} max={100} step={1} value={Math.round(t * 100)} aria-label="Schematic to geographic"
@@ -324,10 +355,16 @@ export default function App() {
           <span>Geographic</span>
           <b className="pct">{Math.round(t * 100)}%</b>
         </div>
-        {chip && (
+        {mode === "go" ? (
+          // a trip in progress ends only with Stop (not with a double tap, ↺ or Esc)
+          <div className="sel-chip go">
+            <span>Trip in progress</span>
+            <button className="stop" onClick={end} aria-label="Stop the trip"><i aria-hidden="true" />Stop</button>
+          </div>
+        ) : chip && (
           <button className="sel-chip" onClick={clear} title="Clear (or double-tap empty map space)"
-            aria-label={mode === "go" ? "End the trip" : pick ? "Unpick the trip" : "Clear the selected stations"}>
-            <span>{chip}{mode !== "go" && journey ? ` · ${fmtTime(journey.dep)}` : ""}</span><b aria-hidden="true">✕</b>
+            aria-label={pick ? "Unpick the trip" : "Clear the selected stations"}>
+            <span>{chip}{journey ? ` · ${fmtTime(journey.dep)}` : ""}</span><b aria-hidden="true">✕</b>
           </button>
         )}
         {/* OpenStreetMap's licence requires this credit wherever its data is shown */}
@@ -335,6 +372,14 @@ export default function App() {
           <div className="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
         )}
         <div className="zoom">
+          {/* during a trip, while the marker is shown: centre the map on it, keeping the zoom */}
+          {mode === "go" && me && (
+            <button className="recenter" aria-label="Centre on my position" title="Centre on my position" onClick={() => mapRef.current?.centerOnMe()}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+              </svg>
+            </button>
+          )}
           <button aria-label="Zoom in" onClick={() => mapRef.current?.zoomBy(2)}>+</button>
           <button aria-label="Zoom out" onClick={() => mapRef.current?.zoomBy(0.5)}>−</button>
         </div>
