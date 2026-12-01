@@ -309,7 +309,10 @@ export default function App() {
   const chip = mode === "go" ? "Trip in progress" : od.from || od.to ? `${od.from ? name(od.from) : "…"} → ${od.to ? name(od.to) : "…"}` : null;
 
   return (
-    <div className={"app" + (mode === "go" ? " go" : "")} data-page={page}>
+    <div className={"app" + (mode === "go" ? " go" : "")} data-page={page}
+      // the panels (fields, favourites, trip list, trip in progress, settings) scale their text with the label size
+      // setting (10 px = 1×), within limits that keep it readable
+      style={{ ["--ui-k" as string]: String(Math.max(0.8, Math.min(1.6, settings.size / 10))) }}>
       <header>
         <div className="brand"><img className="logo" src="/favicon.svg" alt="" width="28" height="28" /><b>Israil</b><span>the map ⇄ the track</span></div>
         <div className="hdr-btns">
