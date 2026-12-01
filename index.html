@@ -8,7 +8,9 @@
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/site.webmanifest" />
+    <!-- use-credentials: browsers fetch the manifest without cookies otherwise, and Cloudflare Access then
+         redirects it to its login page, which the browser blocks (CORS error in the console) -->
+    <link rel="manifest" href="/site.webmanifest" crossorigin="use-credentials" />
     <title>Israil · the map ⇄ the track</title>
   </head>
   <body>
