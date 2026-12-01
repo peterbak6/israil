@@ -70,7 +70,14 @@ export default function App() {
   });
   const mapRef = useRef<MapHandle>(null);
   const planT = useRef(0);
-  const watch = useRef<number | null>(null);
+  const endAt = useRef<number | null>(null); // when a trip in progress ends by itself (minutes, the trip's day)
+  // whether the page can be seen (not in the background, screen not off)
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const on = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
   const lastPiece = useRef(0);
 
   // Load once; a second run of this effect (React dev mode runs effects twice) must not replace the data.
@@ -149,9 +156,13 @@ export default function App() {
   };
 
   // ----- journey mode -----
-  const stopWatch = () => { if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current); watch.current = null; };
   const go = () => {
-    if (!legs) return;
+    if (!legs || !pick) return;
+    // the trip ends by itself AUTO_END_MIN after its scheduled arrival (if that is still ahead), so a forgotten
+    // trip does not keep the GPS running
+    const lastLeg = legs[legs.length - 1], arrRel = lastLeg.run.arr[lastLeg.j];
+    const nowRel0 = now.min - 1440 * daysBetween(now.date, pick.ymd);
+    endAt.current = nowRel0 < arrRel + AUTO_END_MIN ? arrRel + AUTO_END_MIN : null;
     planT.current = t;
     setGoDate(listDate);
     setMode("go");
@@ -174,19 +185,30 @@ export default function App() {
       sim.current = requestAnimationFrame(step);
       return;
     }
-    // the location is asked for only now, used on this device only and never stored
-    if (!navigator.geolocation) return;
-    watch.current = navigator.geolocation.watchPosition(
+    // the GPS itself is started by the effect below, while the map can be seen
+  };
+  const end = () => {
+    cancelAnimationFrame(anim.current); cancelAnimationFrame(sim.current); setSimMin(null);
+    endAt.current = null; setPos(null); setMode("plan"); setGoDate(null); setT(planT.current);
+  };
+  // The GPS runs only during a trip and only while the map can be seen: not with the page in the background or the
+  // screen off, and on the phone not on the favourites or timetable page. The location is used on this device
+  // only and never stored. When it stops, the marker goes (no stale position is shown).
+  const tracking = mode === "go" && !SIMULATE && visible && (desktop || screen === 1);
+  useEffect(() => {
+    if (!tracking || !navigator.geolocation) return;
+    const id = navigator.geolocation.watchPosition(
       (p) => setPos({ lon: p.coords.longitude, lat: p.coords.latitude }),
       () => setPos(null), // no position: the timetable still works, without the marker
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 },
     );
-  };
-  const end = () => {
-    cancelAnimationFrame(anim.current); cancelAnimationFrame(sim.current); setSimMin(null);
-    stopWatch(); setPos(null); setMode("plan"); setGoDate(null); setT(planT.current);
-  };
-  useEffect(() => stopWatch, []);
+    return () => { navigator.geolocation.clearWatch(id); setPos(null); };
+  }, [tracking]);
+  // a trip whose scheduled arrival is AUTO_END_MIN behind ends by itself
+  useEffect(() => {
+    if (mode !== "go" || SIMULATE || endAt.current === null || !pick) return;
+    if (now.min - 1440 * daysBetween(now.date, pick.ymd) > endAt.current) end();
+  }, [mode, now, pick]); // eslint-disable-line react-hooks/exhaustive-deps
   // frame the journey as it will look at the end of the glide (and after the screen's new size on phones)
   useEffect(() => {
     if (mode !== "go") { mapRef.current?.resetZoom(); return; }
@@ -321,6 +343,8 @@ export default function App() {
   );
 }
 
+/** Minutes after the scheduled arrival at which a trip in progress ends by itself (trains can be late). */
+const AUTO_END_MIN = 30;
 const DESKTOP = "(min-width: 761px)";
 /** True on wide screens (the map and a side panel side by side). */
 function useDesktop() {

@@ -277,7 +277,11 @@ The GPS position is matched to the trip, not to the map:
 4. It points towards the route a little further ahead. Where a route passes the same track twice, pieces before the
    last matched one count 300 m further away, so the marker doesn't jump back.
 
-The location is asked for only when a trip is started, used on the device and never stored.
+The location is asked for only when a trip is started, used on the device and never stored. To save battery, the
+GPS runs only while the map can be seen: it pauses with the page in the background or the screen off, and on the
+phone while the favourites or timetable page is open (the marker disappears rather than showing an old position).
+Each new position redraws only the marker and its label. A trip ends by itself 30 minutes after its scheduled
+arrival, so a forgotten trip does not keep the GPS running.
 
 ---
 

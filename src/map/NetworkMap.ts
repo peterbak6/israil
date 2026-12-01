@@ -198,7 +198,8 @@ export class NetworkMap {
     this.applyFocus();
     this.render();
   }
-  setMe(m: MapMe | null) { this.me = m; this.render(); }
+  /** The position marker changes often (each GPS fix): only the marker and its label are redrawn. */
+  setMe(m: MapMe | null) { this.me = m; this.drawMe(); }
   /** Zoom so the whole journey fills the view (below the slider bar), as drawn at slider value `t`. */
   fitJourney(t = this.t) {
     const j = this.journey, w = this.host.clientWidth, h = this.host.clientHeight;
