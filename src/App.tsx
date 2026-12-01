@@ -351,6 +351,7 @@ export default function App() {
         <div className="morph">
           <span>Schematic</span>
           <input type="range" min={0} max={100} step={1} value={Math.round(t * 100)} aria-label="Schematic to geographic"
+            style={{ ["--pct" as string]: `${Math.round(t * 100)}%` }}
             onChange={(e) => setSlider(+e.target.value / 100)} />
           <span>Geographic</span>
           <b className="pct">{Math.round(t * 100)}%</b>
