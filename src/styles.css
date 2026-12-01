@@ -200,15 +200,15 @@ button.stop i { width: 9px; height: 9px; background: #fff; border-radius: 1px; }
 .city.big { fill: #4b5059; font-weight: 600; }
 
 @media (max-width: 760px) {
-  /* a bigger slider for fingers: a 36 px high touch area and a 30 px knob (the bar still ends at the 56 px band);
+  /* a bigger slider for fingers: a 36 px high touch area and a 22 px knob (the bar still ends at the 56 px band);
      the filled part of the track comes from --pct, set by the app */
   .morph { gap: 6px; padding: 4px 8px; }
   .morph input { height: 36px; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; }
   .morph input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--pct, 0%), #d5d8de var(--pct, 0%)); }
-  .morph input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -12px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .morph input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   .morph input::-moz-range-track { height: 6px; border-radius: 3px; background: #d5d8de; }
   .morph input::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--ink); }
-  .morph input::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .morph input::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   .morph span { display: none; }
   html, body { overflow: hidden; overscroll-behavior: none; overscroll-behavior-x: none; }
   /* one page per screen: 1 the map; 2 favourites, 3 trips or the trip in progress (header buttons or swipe) */
