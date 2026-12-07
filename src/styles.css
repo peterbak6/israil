@@ -152,6 +152,10 @@ svg.map:active { cursor: grabbing; }
 .net.dim .seg, .net.dim .dot, .net.dim .link-o, .net.dim .link-i { opacity: .12; }
 .net.route .seg, .net.route .dot, .net.route .link-o, .net.route .link-i { opacity: .07; }
 .net .hl, .net .dot.sel { opacity: 1 !important; }
+/* stations on a shown trip: stops on the way black with a thin white ring; origin, changes and destination white
+   with a thick black ring */
+.net.route .dot.hl { fill: #111; stroke: #fff; stroke-width: 1; }
+.net.route .dot.sel { fill: #fff; stroke: #111; stroke-width: 3; }
 .labels.dim .lbl { opacity: .15; }
 .labels.dim .lbl.hl { opacity: 1; }
 .labels.journey .lbl:not(.hl) { opacity: 0; pointer-events: none; } /* journey mode: only the route's stations */
@@ -183,10 +187,11 @@ svg.map:active { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { .pagenav .pg.pulse { animation: none; } }
 aside { padding-bottom: 62px; }
 .when { display: flex; gap: 6px; }
-.when input { flex: 1; min-width: 0; font: inherit; font-size: calc(14px * var(--ui-k, 1)); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; color: var(--ink); }
+.when input, .when select { flex: 1; min-width: 0; font: inherit; font-size: calc(14px * var(--ui-k, 1)); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; color: var(--ink); }
 .date-field { position: relative; flex: 1.3; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 6px 10px; font-size: calc(14px * var(--ui-k, 1)); cursor: pointer; }
 .date-field input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; border: 0; padding: 0; cursor: pointer; }
 .date-field:focus-within { border-color: var(--ink); }
+.when select { flex: none; -webkit-appearance: none; appearance: none; padding: 6px 10px; }
 .when .ghost { font-size: 13px; padding: 4px 12px; }
 .when button.now { flex: none; align-self: stretch; min-height: 40px; display: grid; place-items: center; color: #1f6feb; }
 .favorites { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; }

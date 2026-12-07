@@ -21,13 +21,12 @@ export interface Route {
   pieces: Piece[];
   /** stations the trains stop at, in riding order (change stations once) */
   stops: string[];
-  /** per leg, the map line covering most of the train's stops: the train is drawn in that line's colour */
-  legLine: (string | null)[];
+  /** per leg, the colour of the train's line (see NetGraph.trainColor) */
+  legColor: string[];
 }
 
-/** Colours of the 1st, 2nd and 3rd train of a journey, on the map and on the train pills: each train its own
- * colour, so every change is a change of colour. Chosen to differ from each other, not from the map's lines. */
-export const TRAIN_COLORS = ["#1f6feb", "#f08c00", "#c2255c"];
+/** A train that can't be told to belong to one line is drawn grey. */
+export const NO_LINE_COLOR = "#8a8f99";
 
 type Edge = { to: string; line: string; seg: number; rev: boolean };
 
@@ -36,8 +35,11 @@ export class NetGraph {
   private adj = new Map<string, Edge[]>();
   private cache = new Map<string, Omit<Piece, "leg">[] | null>();
   private lineStops: Map<string, Set<string>>;
+  private active: { id: string; stops: string[]; color: string }[];
+  private lines = new Map<string, string | null>();
   constructor(net: Network) {
     this.lineStops = new Map(net.lines.filter((l) => !l.inactive).map((l) => [l.id, new Set(l.stops)]));
+    this.active = net.lines.filter((l) => !l.inactive).map((l) => ({ id: l.id, stops: l.stops, color: l.color }));
     for (const l of net.lines)
       for (let i = 0; i + 1 < l.stops.length; i++) {
         const a = l.stops[i], b = l.stops[i + 1];
@@ -54,6 +56,44 @@ export class NetGraph {
       if (c > n) { n = c; best = id; }
     }
     return best;
+  }
+  /**
+   * The map line a train belongs to: the line whose stops hold all the train's stops in riding order (either
+   * direction). If no line holds the whole train, the stretch ridden is used instead. If several lines fit, the
+   * one with the fewest stops; if those still differ in colour, or no line fits, null. The train is drawn along
+   * this line and in its colour.
+   */
+  trainLine(leg: Leg): string | null {
+    const key = `${leg.run.trip.id}:${leg.i}:${leg.j}`;
+    let id = this.lines.get(key);
+    if (id === undefined) {
+      id = this.fit(leg.run.st) ?? this.fit(leg.run.st.slice(leg.i, leg.j + 1));
+      this.lines.set(key, id);
+    }
+    return id;
+  }
+  /** The colour of the train's line (see trainLine); grey when it has none. */
+  trainColor(leg: Leg): string {
+    const id = this.trainLine(leg);
+    return (id && this.active.find((l) => l.id === id)?.color) || NO_LINE_COLOR;
+  }
+  /** Pieces from a to b along one line, through the stops a train skips; null if the line lacks either. */
+  along(line: string, a: string, b: string): Omit<Piece, "leg">[] | null {
+    const st = this.active.find((l) => l.id === line)?.stops;
+    const i = st?.indexOf(a) ?? -1, j = st?.indexOf(b) ?? -1;
+    if (!st || i < 0 || j < 0 || i === j) return null;
+    const out: Omit<Piece, "leg">[] = [];
+    if (i < j) for (let k = i; k < j; k++) out.push({ line, seg: k, rev: false, from: st[k], to: st[k + 1] });
+    else for (let k = i; k > j; k--) out.push({ line, seg: k - 1, rev: true, from: st[k], to: st[k - 1] });
+    return out;
+  }
+  private fit(stops: string[]): string | null {
+    const inOrder = (seq: string[]) => { let k = 0; for (const s of stops) { k = seq.indexOf(s, k); if (k < 0) return false; k++; } return true; };
+    const ok = this.active.filter((l) => inOrder(l.stops) || inOrder([...l.stops].reverse()));
+    if (!ok.length) return null;
+    const n = Math.min(...ok.map((l) => l.stops.length));
+    const best = ok.filter((l) => l.stops.length === n);
+    return new Set(best.map((l) => l.color)).size === 1 ? best[0].id : null;
   }
   private edges(k: string) { let e = this.adj.get(k); if (!e) this.adj.set(k, (e = [])); return e; }
 
@@ -86,22 +126,25 @@ export class NetGraph {
 
 /** Map pieces for a journey's legs: each pair of consecutive stops is joined along the map's lines. */
 export function routeOf(g: NetGraph, legs: Leg[]): Route {
-  const pieces: Piece[] = [], stops: string[] = [], legLine: (string | null)[] = [];
+  const pieces: Piece[] = [], stops: string[] = [], legColor: string[] = [];
   let line: string | null = null;
   legs.forEach((leg, li) => {
     const st = leg.run.st.slice(leg.i, leg.j + 1);
-    // each train starts on the map line that has most of its stops, so a new train gets its own colour
-    line = g.bestLine(st) ?? line;
-    legLine.push(g.bestLine(st));
+    // each train is drawn along its own line where it can (two lines often run side by side, e.g. from Haifa
+    // to Lod); without one, along the map line that has most of its stops
+    const own = g.trainLine(leg);
+    line = own ?? g.bestLine(st) ?? line;
+    legColor.push(g.trainColor(leg));
     for (let k = 0; k < st.length; k++) {
       if (k > 0 || li === 0) stops.push(st[k]);
       if (k === 0) continue;
-      const p = g.path(st[k - 1], st[k], line);
+      // on the train's own line, follow it (also past stops it skips, not a shortcut on another line)
+      const p = (own && g.along(own, st[k - 1], st[k])) || g.path(st[k - 1], st[k], line);
       if (p) { for (const x of p) pieces.push({ ...x, leg: li }); line = p.at(-1)?.line ?? line; }
       else pieces.push({ line: null, seg: 0, rev: false, from: st[k - 1], to: st[k], leg: li });
     }
   });
-  return { pieces, stops, legLine };
+  return { pieces, stops, legColor };
 }
 
 /**
@@ -120,7 +163,7 @@ export function optionsOf(g: NetGraph, journeysLegs: Leg[][]): Route & { changes
     r.stops.forEach((s) => stops.add(s));
     legs.slice(1).forEach((l) => changes.add(l.run.st[l.i]));
   }
-  return { pieces: [...pieces.values()], stops: [...stops], legLine: [], changes: [...changes] };
+  return { pieces: [...pieces.values()], stops: [...stops], legColor: [], changes: [...changes] };
 }
 
 type LonLat = [number, number];

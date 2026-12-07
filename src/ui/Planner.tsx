@@ -3,8 +3,7 @@ import type { Station } from "../data/types";
 import { DEFAULT_SEARCH, destination, type Change, type Journey, type Leg, type PlanDay, type SearchOpts } from "../core/journeys";
 import type { Od, PlannerStore } from "../core/planner";
 import { isSaved } from "../core/planner";
-import { addDays, fmtDay, fmtDur, fmtTime } from "../core/time";
-import { TRAIN_COLORS } from "../core/route";
+import { fmtDay, fmtDur, fmtTime } from "../core/time";
 import { StationInput } from "./StationInput";
 
 export type Pick = { ymd: string; key: string; combo: number };
@@ -17,15 +16,15 @@ type Props = {
   store: PlannerStore;
   onToggleSaved(): void;
   /** null while the timetable is loading */
-  days: PlanDay[] | null;
+  day: PlanDay | null;
   ttError: string | null;
   /** the search limits from the settings */
   opt: SearchOpts;
   feedStart: string | null;
   feedEnd: string | null;
-  /** the day and time the list is for (default: today, now) */
-  when: { date: string; min: number; isNow: boolean };
-  onWhen(date: string | null, min: number | null): void;
+  /** the day and time the list is for (default: today, now); arrive: the time is an arrival time */
+  when: { date: string; min: number; isNow: boolean; arrive: boolean };
+  onWhen(date: string | null, min: number | null, arrive?: boolean): void;
   /** when the Ministry published the timetable in use */
   feedPublished: string | null;
   now: { date: string; min: number };
@@ -36,12 +35,14 @@ type Props = {
   onSlot(slot: number, station: string): void;
   legs: Leg[] | null;
   onGo(): void;
+  /** the colour of a train's line (as on the map) */
+  color(leg: Leg): string;
 };
 
-/** A train as shown in the list: number and destination, marked with the train's colour on the map. */
-export function TrainPill({ leg, k, name }: { leg: Leg; k: number; name(id: string): string }) {
+/** A train as shown in the list: number and destination, marked with its line's colour, as on the map. */
+export function TrainPill({ leg, color, name }: { leg: Leg; color: string; name(id: string): string }) {
   return (
-    <span className="pill" style={{ borderLeftColor: TRAIN_COLORS[k % TRAIN_COLORS.length] }}>
+    <span className="pill" style={{ borderLeftColor: color }}>
       <b>{leg.run.trip.n ?? "–"}</b> {name(destination(leg.run))}
     </span>
   );
@@ -93,14 +94,20 @@ export function Planner(p: Props) {
               // choosing a day keeps the time shown at that moment, so the list stays put (with the time still
               // following the clock, it would re-open at the new minute every minute); today while on "now" stays now
               if (when.isNow && ymd === p.now.date) p.onWhen(null, null);
-              else p.onWhen(ymd, when.min);
+              else p.onWhen(ymd, when.min, when.arrive);
             }} />
         </label>
+        {/* the time is a departure time by default; "Arrive by" fixes the time shown at that moment */}
+        <select aria-label="Time is" value={when.arrive ? "arrive" : "leave"}
+          onChange={(e) => p.onWhen(when.date, when.min, e.target.value === "arrive")}>
+          <option value="leave">Leave at</option>
+          <option value="arrive">Arrive by</option>
+        </select>
         <input type="time" aria-label="Time" value={fmtTime(when.min)}
           onChange={(e) => {
             if (e.target.value === fmtTime(when.min)) return; // no real change (iPhone Safari can report one)
             const [h, m] = e.target.value.split(":").map(Number);
-            if (!isNaN(h)) p.onWhen(when.date === p.now.date && when.isNow ? null : when.date, h * 60 + (m || 0));
+            if (!isNaN(h)) p.onWhen(when.date === p.now.date && when.isNow ? null : when.date, h * 60 + (m || 0), when.arrive);
           }} />
         {/* back to the current day and time: a clock, the size of the star button */}
         <button className="icon now" aria-label="Now" title="Now" disabled={when.isNow} onClick={() => p.onWhen(null, null)}>
@@ -108,9 +115,12 @@ export function Planner(p: Props) {
             strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
         </button>
       </div>
-      {complete && p.opt.minChange !== DEFAULT_SEARCH.minChange && (
-        // a filtered list should never be a surprise (the limit is set in the gear menu)
-        <p className="filtered">Settings: at least {p.opt.minChange} min to change</p>
+      {complete && (p.opt.minChange !== DEFAULT_SEARCH.minChange || p.opt.maxWait !== DEFAULT_SEARCH.maxWait) && (
+        // a filtered list should never be a surprise (the limits are set in the gear menu)
+        <p className="filtered">Settings: {[
+          p.opt.minChange !== DEFAULT_SEARCH.minChange && `at least ${p.opt.minChange} min to change`,
+          p.opt.maxWait !== DEFAULT_SEARCH.maxWait && `at most ${p.opt.maxWait} min wait at a change`,
+        ].filter(Boolean).join(", ")}</p>
       )}
       {complete && <JourneyList {...p} />}
     </div>
@@ -122,59 +132,63 @@ let openedDetail = "";
 const listScroll = { key: "", top: 0 };
 
 function JourneyList(p: Props) {
-  const { days, now, pick, name, when } = p;
-  const box = useRef<HTMLDivElement>(null), nowMark = useRef<HTMLDivElement>(null);
+  const { day, now, pick, name, when } = p;
+  const box = useRef<HTMLDivElement>(null), timeMark = useRef<HTMLDivElement>(null);
   // The list opens at the chosen time (or now) only when the search changes; the clock ticking does not move it,
   // and coming back to the page restores where it was scrolled.
-  const searchKey = [p.od.from, p.od.to, when.date, when.isNow ? "now" : when.min, p.opt.minChange].join("|");
+  const searchKey = [p.od.from, p.od.to, when.date, when.isNow ? "now" : when.min, when.arrive, p.opt.minChange, p.opt.maxWait].join("|");
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el || !days) return;
+    if (!el || !day) return;
     if (listScroll.key === searchKey) el.scrollTop = listScroll.top;
-    else if (nowMark.current) el.scrollTop = nowMark.current.offsetTop - el.offsetTop - 8;
+    else if (timeMark.current) {
+      const y = timeMark.current.offsetTop - el.offsetTop;
+      // leave at: the time line at the top, trips after it below; arrive by: the line lower down, so the trips
+      // arriving in time are above it
+      el.scrollTop = when.arrive ? y - el.clientHeight * 0.6 : y - 8;
+    }
     // remember the position now: the scroll event comes later, and a second run of this effect (a remount, or
     // React's double run in development) would otherwise restore the old position
     listScroll.key = searchKey;
     listScroll.top = el.scrollTop;
-  }, [searchKey, !!days]);
+  }, [searchKey, !!day]);
 
   if (p.ttError) return <p className="hint">Timetable not available ({p.ttError}), so no trains can be shown.</p>;
-  if (!days) return <p className="hint">Loading timetable…</p>;
-  if (!days[0].covered)
+  if (!day) return <p className="hint">Loading timetable…</p>;
+  if (!day.covered)
     return <p className="hint">{p.feedEnd && when.date > p.feedEnd
       ? `The timetable in this app runs until ${fmtDay(p.feedEnd)}, so there are no trains to show for ${fmtDay(when.date)} yet.`
       : `There is no timetable for ${fmtDay(when.date)} in this app.`}</p>;
-  const dayName = (ymd: string) => (ymd === now.date ? "Today · " : ymd === addDays(now.date, 1) ? "Tomorrow · " : "") + fmtDay(ymd);
-  const markText = when.isNow ? `now ${fmtTime(now.min)}` : fmtTime(when.min);
+  const js = day.journeys;
+  // the time line: leave at, before the first trip leaving then or later; arrive by, after the last trip arriving
+  // by then
+  const at = when.arrive
+    ? js.reduce((a, j, i) => (j.arr <= when.min ? i + 1 : a), 0)
+    : (() => { const i = js.findIndex((j) => j.dep >= when.min); return i < 0 ? js.length : i; })();
+  const markText = when.arrive ? `arrive by ${fmtTime(when.min)}` : when.isNow ? `now ${fmtTime(now.min)}` : fmtTime(when.min);
+  const note = !js.length ? "" : when.arrive ? (at === 0 ? " · no train arrives by then" : "") : at === js.length ? " · no more trains this day" : "";
+  const mark = <div className="now" ref={timeMark}><span>{markText}{note}</span></div>;
 
-  let marked = false;
   return (
     <div className="jlist" ref={box} onScroll={(e) => { listScroll.top = e.currentTarget.scrollTop; listScroll.key = searchKey; }}>
-      {days.filter((d) => d.covered).map((d, di) => (
-        <Fragment key={d.ymd}>
-          {di > 0 && <div className="day">{dayName(d.ymd)}</div>}
-          {!d.journeys.length && <p className="hint">No trains between these stations on this day (within two changes).</p>}
-          {d.journeys.map((j) => {
-            // trains already gone are greyed out (only today); the list opens at the chosen time
-            const past = d.ymd === now.date && j.dep < now.min;
-            const mark = di === 0 && j.dep >= when.min && !marked && (marked = true);
-            const open = pick?.ymd === d.ymd && pick.key === j.key;
-            return (
-              <Fragment key={j.key}>
-                {mark && <div className="now" ref={nowMark}><span>{markText}</span></div>}
-                <button className={"jrow" + (past ? " past" : "") + (open ? " open" : "")} aria-expanded={open}
-                  onClick={() => p.onPick(open ? null : { ymd: d.ymd, key: j.key, combo: -1 })}>
-                  <span className="l1"><b>{fmtTime(j.dep)} – {fmtTime(j.arr)}</b><span className="m">{fmtDur(j.arr - j.dep)} · {changesText(j.changes)}</span></span>
-                  <span className="l2">{j.legs.map((g, k) => <Fragment key={k}>{k > 0 && <span className="sep">›</span>}<TrainPill leg={g} k={k} name={name} /></Fragment>)}</span>
-                </button>
-                {open && <JourneyDetail {...p} j={j} />}
-              </Fragment>
-            );
-          })}
-          {/* the now line after the last train of today */}
-          {di === 0 && !marked && (marked = true) && <div className="now" ref={nowMark}><span>{markText} · no more trains this day</span></div>}
-        </Fragment>
-      ))}
+      {!js.length && <p className="hint">No trains between these stations on this day.</p>}
+      {js.map((j, i) => {
+        // trains already gone are greyed out (only today)
+        const past = day.ymd === now.date && j.dep < now.min;
+        const open = pick?.ymd === day.ymd && pick.key === j.key;
+        return (
+          <Fragment key={j.key}>
+            {i === at && mark}
+            <button className={"jrow" + (past ? " past" : "") + (open ? " open" : "")} aria-expanded={open}
+              onClick={() => p.onPick(open ? null : { ymd: day.ymd, key: j.key, combo: -1 })}>
+              <span className="l1"><b>{fmtTime(j.dep)} – {fmtTime(j.arr)}</b><span className="m">{fmtDur(j.arr - j.dep)} · {changesText(j.changes)}</span></span>
+              <span className="l2">{j.legs.map((g, k) => <Fragment key={k}>{k > 0 && <span className="sep">›</span>}<TrainPill leg={g} color={p.color(g)} name={name} /></Fragment>)}</span>
+            </button>
+            {open && <JourneyDetail {...p} j={j} />}
+          </Fragment>
+        );
+      })}
+      {js.length > 0 && at === js.length && mark}
       <p className="m small feedinfo">Scheduled times from the Ministry of Transport timetable
         {p.feedPublished ? ` published ${fmtPublished(p.feedPublished)}` : ""}. Changes made after that are not included.</p>
     </div>
@@ -220,19 +234,19 @@ function JourneyDetail(p: Props & { j: Journey }) {
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
         </button>
       </div>
-      {stops && legs && <LegList legs={legs} name={name} />}
+      {stops && legs && <LegList legs={legs} name={name} color={p.color} />}
     </div>
   );
 }
 
 /** Every stop of each leg with its time; changes in between. */
-export function LegList({ legs, name, highlight }: { legs: Leg[]; name(id: string): string; highlight?: number }) {
+export function LegList({ legs, name, color, highlight }: { legs: Leg[]; name(id: string): string; color(leg: Leg): string; highlight?: number }) {
   return (
     <ol className="legs">
       {legs.map((g, k) => (
-        <li key={k} className={highlight === k ? "cur" : ""} style={{ ["--train" as string]: TRAIN_COLORS[k % TRAIN_COLORS.length] }}>
+        <li key={k} className={highlight === k ? "cur" : ""} style={{ ["--train" as string]: color(g) }}>
           {k > 0 && <div className="chg">Change at {name(g.run.st[g.i])} · {g.run.dep[g.i] - legs[k - 1].run.arr[legs[k - 1].j]} min</div>}
-          <div className="leg-h"><TrainPill leg={g} k={k} name={name} /></div>
+          <div className="leg-h"><TrainPill leg={g} color={color(g)} name={name} /></div>
           <ul>
             {g.run.st.slice(g.i, g.j + 1).map((s, q) => {
               const x = g.i + q;

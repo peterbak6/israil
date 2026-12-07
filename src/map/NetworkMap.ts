@@ -3,7 +3,7 @@ import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zo
 import type { Basemap, Lang, Line, Network, Place, Ring, Station, Tracks } from "../data/types";
 import { fitter, lerp, project, resample, type Box, type Pt } from "../core/geometry";
 import { blockAt, labelLines, placeCities, placeGeographic, placementOrder, schematicLabelRefs, type LabelBlock, type LabelStyle } from "../core/labels";
-import { TRAIN_COLORS, type Piece } from "../core/route";
+import { NO_LINE_COLOR, type Piece } from "../core/route";
 
 const NS = "http://www.w3.org/2000/svg";
 /** Most zoom: three doubling steps from the full view (1x, 2x, 4x, 8x). */
@@ -24,8 +24,9 @@ type Span = { line: string; i0: number; i1: number };
 /** A journey to draw: map pieces in riding order, the stations the trains stop at, and the stations to stress
  * (origin, destination, changes). */
 export type MapJourney = {
-  pieces: Piece[]; stops: string[]; legLine: (string | null)[]; key: string[];
-  /** "train": one picked journey, one colour per train. "options": all connection options, in the map lines' colours. */
+  pieces: Piece[]; stops: string[]; legColor: string[]; key: string[];
+  /** "train": one picked journey, each train in its line's colour. "line": all connection options, each map
+   *  segment in its line's colour. */
   colorBy?: "train" | "line";
 };
 /** The user's position snapped to the journey (piece index, share of that piece's length), with the text shown
@@ -362,8 +363,8 @@ export class NetworkMap {
         }
         return;
       }
-      const color = (leg: number) => TRAIN_COLORS[leg % TRAIN_COLORS.length];
-      // one colour per train (by its place in the journey), whichever map lines its track runs along
+      const color = (leg: number) => j.legColor[leg] ?? NO_LINE_COLOR;
+      // each train in its line's colour, whichever map lines its track runs along
       for (const p of j.pieces) {
         const e = el("polyline", "rt" + (p.line ? "" : " chord"), this.g.route);
         e.setAttribute("stroke", color(p.leg));
@@ -559,8 +560,8 @@ export class NetworkMap {
     const deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
     this.meEl.style.display = "";
     this.meEl.classList.toggle("far", m.far);
-    // the marker has the colour of the train the user is on (the same colour as that train's line on the map)
-    const col = TRAIN_COLORS[j.pieces[m.piece].leg % TRAIN_COLORS.length];
+    // the marker has the colour of the train the user is on
+    const col = j.legColor[j.pieces[m.piece].leg] ?? NO_LINE_COLOR;
     this.meEl.style.fill = m.far ? "#fff" : col;
     this.meEl.style.stroke = m.far ? col : "#fff";
     this.meEl.setAttribute("transform", `translate(${p[0].toFixed(1)},${p[1].toFixed(1)}) rotate(${deg.toFixed(1)})`);

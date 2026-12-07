@@ -35,8 +35,7 @@ npm test          # unit and completeness tests
 npm run build     # production build into dist/
 ```
 
-- **Deploy:** every push to `main` deploys through Cloudflare Workers Builds; Cloudflare Access limits who can open
-  it. GitHub Actions run typecheck, tests and build on every push, and refresh the timetable every night.
+- **Deploy:** every push to `main` deploys through Cloudflare Workers Builds; the app is public. GitHub Actions run typecheck, tests and build on every push, and refresh the timetable every night.
 - **Browser storage:** `israil.settings.v1` (settings), `israil.planner.v1` (favourites, preferred change stations),
   `israil.session.v1` (where the app was, for 12 hours). The location is never stored.
 

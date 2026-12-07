@@ -1,13 +1,14 @@
 // Does the planner list every journey it should? Two kinds of test:
 //  1. A small hand-made timetable copied once from a real case (Kfar Yehoshua 15:01 → Hof HaCarmel 15:29,
 //     change, train 419 15:43 → Be'er Sheva North 17:56). It carries its own dates, so it never depends on the feed.
-//  2. On the real timetable, a brute-force search with no pruning finds every journey with up to 2 changes;
-//     each must be matched by a listed journey that is at least as good (leaves no earlier, arrives no later,
-//     no more changes). If the search ever drops a journey, this fails.
+//  2. On the real timetable, a brute-force search with no pruning finds every journey with up to 2 changes that
+//     keeps the rules (no station twice, waits within the limits); each must be matched by a listed journey that
+//     is at least as good (leaves no earlier, arrives no later, no more changes). If the search drops one, this
+//     fails.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { Timetable, TTrip } from "../src/data/timetable";
-import { changeCombos, dayRuns, DEFAULT_SEARCH, planDays, runsOn, searchDay, type Journey, type Run, type SearchOpts } from "../src/core/journeys";
+import { changeCombos, dayRuns, DEFAULT_SEARCH, runsOn, searchDay, type Journey, type Run, type SearchOpts } from "../src/core/journeys";
 import { addDays, fmtTime, weekday } from "../src/core/time";
 
 const hm = (s: string) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
@@ -102,31 +103,34 @@ const tt: Timetable = JSON.parse(readFileSync(new URL("../public/data/timetable.
 
 type Simple = { dep: number; arr: number; changes: number; trains: string };
 
-/** Every journey from a to b leaving on the day, with at most 2 changes and waits of at most WAIT minutes
- * (a bound only to keep the brute force fast; the search itself has none, so it must cover all of these). */
-const WAIT = 180;
+/** Every journey from a to b leaving on the day, with at most 2 changes, waits within the limits and no station
+ * passed twice. */
 function bruteForce(runs: Run[], a: string, b: string, opt: SearchOpts = DEFAULT_SEARCH): Simple[] {
   const by = new Map<string, { r: Run; p: number }[]>();
   runs.forEach((r) => r.st.forEach((s, p) => { let x = by.get(s); if (!x) by.set(s, (x = [])); x.push({ r, p }); }));
   const out: Simple[] = [];
-  const ok = (arr: number, dep: number) => dep >= arr + opt.minChange && dep <= arr + WAIT;
+  const ok = (arr: number, dep: number) => dep >= arr + opt.minChange && dep <= arr + opt.maxWait;
   for (const { r: r1, p: i } of by.get(a) ?? []) {
     const dep = r1.dep[i];
     if (dep < 0 || dep >= 1440) continue;
+    const seen1 = new Set([a]);
     for (let q1 = i + 1; q1 < r1.st.length; q1++) {
       const x = r1.st[q1];
+      if (seen1.has(x)) break;
+      seen1.add(x);
       if (x === b) { out.push({ dep, arr: r1.arr[q1], changes: 0, trains: r1.trip.n! }); break; }
-      if (x === a) continue;
       for (const { r: r2, p: p2 } of by.get(x) ?? []) {
         if (r2 === r1 || !ok(r1.arr[q1], r2.dep[p2])) continue;
+        const seen2 = new Set(seen1);
         for (let q2 = p2 + 1; q2 < r2.st.length; q2++) {
           const y = r2.st[q2];
+          if (seen2.has(y)) break;
+          seen2.add(y);
           if (y === b) { out.push({ dep, arr: r2.arr[q2], changes: 1, trains: `${r1.trip.n}>${r2.trip.n}` }); break; }
-          if (y === a) continue;
           for (const { r: r3, p: p3 } of by.get(y) ?? []) {
             if (r3 === r2 || r3 === r1 || !ok(r2.arr[q2], r3.dep[p3])) continue;
-            const k = r3.st.indexOf(b, p3 + 1);
-            if (k > 0) out.push({ dep, arr: r3.arr[k], changes: 2, trains: `${r1.trip.n}>${r2.trip.n}>${r3.trip.n}` });
+            for (let q3 = p3 + 1; q3 < r3.st.length && !seen2.has(r3.st[q3]); q3++)
+              if (r3.st[q3] === b) { out.push({ dep, arr: r3.arr[q3], changes: 2, trains: `${r1.trip.n}>${r2.trip.n}>${r3.trip.n}` }); break; }
           }
         }
       }
@@ -142,14 +146,6 @@ while (weekday(weekdayDate) !== 0) weekdayDate = addDays(weekdayDate, 1); // a M
 let friday = tt.feed.start;
 while (weekday(friday) !== 4) friday = addDays(friday, 1);
 
-describe("today and tomorrow together", () => {
-  it.each([["MIF", "BSN"], ["YOK", "BSN"], ["NAH", "DIM"]])("keeps no journey today that one tomorrow beats (%s → %s)", (a, b) => {
-    const [today, tomorrow] = planDays(tt, weekdayDate, a, b);
-    for (const j of today.journeys)
-      expect(tomorrow.journeys.some((k) => k.dep + 1440 >= j.dep && k.arr + 1440 <= j.arr && k.changes <= j.changes)).toBe(false);
-  });
-});
-
 describe.each([weekdayDate, friday, tt.feed.start])("no journey is missing on %s", (D) => {
   const runs = dayRuns(tt, D);
   it.each([["YOK", "BSN"], ["MIF", "BSN"], ["BIN", "ASK"], ["KAR", "JNA"], ["NAH", "DIM"], ["BSH", "MOD"]])("%s → %s", (a, b) => {
@@ -159,7 +155,7 @@ describe.each([weekdayDate, friday, tt.feed.start])("no journey is missing on %s
   });
 });
 
-describe.each([{ maxChanges: 1, minChange: 5 }, { maxChanges: 2, minChange: 8 }, { maxChanges: 0, minChange: 0 }])(
+describe.each([{ maxChanges: 1, minChange: 5, maxWait: 60 }, { maxChanges: 2, minChange: 8, maxWait: 120 }, { maxChanges: 0, minChange: 0, maxWait: 90 }])(
   "no journey is missing with the settings %o",
   (opt) => {
     const runs = dayRuns(tt, weekdayDate);
@@ -169,6 +165,8 @@ describe.each([{ maxChanges: 1, minChange: 5 }, { maxChanges: 2, minChange: 8 },
       for (const j of list)
         for (let k = 1; k < j.legs.length; k++)
           expect(j.legs[k].run.dep[j.legs[k].i] - j.legs[k - 1].run.arr[j.legs[k - 1].j]).toBeGreaterThanOrEqual(opt.minChange);
+      // every listed journey keeps the rules with at least one choice of change stations
+      for (const j of list) expect(changeCombos(j, opt.minChange, opt.maxWait).length).toBeGreaterThan(0);
       const missing = bruteForce(runs, a, b, opt).filter((s) => !covered(s, list));
       expect(missing.map((s) => `${fmtTime(s.dep)}-${fmtTime(s.arr)} ${s.changes} [${s.trains}]`)).toEqual([]);
     });

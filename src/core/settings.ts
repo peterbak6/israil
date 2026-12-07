@@ -1,9 +1,10 @@
 import type { Lang } from "../data/types";
+import { MAX_WAIT, MAX_WAITS } from "./journeys";
 
-/** User preferences kept in the browser between visits. minChange steers the trip planner. */
-export type Settings = { size: number; lang: Lang | "off"; minChange: number };
+/** User preferences kept in the browser between visits. minChange and maxWait steer the trip planner. */
+export type Settings = { size: number; lang: Lang | "off"; minChange: number; maxWait: number };
 
-export const DEFAULT_SETTINGS: Settings = { size: 10, lang: "en", minChange: 0 };
+export const DEFAULT_SETTINGS: Settings = { size: 10, lang: "en", minChange: 0, maxWait: MAX_WAIT };
 export const SIZE_MIN = 6, SIZE_MAX = 18;
 export const MIN_CHANGE_MAX = 10;
 const KEY = "israil.settings.v1";
@@ -15,7 +16,8 @@ export function parseSettings(raw: string | null): Settings {
   const size = typeof v.size === "number" && v.size >= SIZE_MIN && v.size <= SIZE_MAX ? Math.round(v.size) : DEFAULT_SETTINGS.size;
   const lang = v.lang === "en" || v.lang === "he" || v.lang === "off" ? v.lang : DEFAULT_SETTINGS.lang;
   const minChange = Number.isInteger(v.minChange) && v.minChange! >= 0 && v.minChange! <= MIN_CHANGE_MAX ? v.minChange! : DEFAULT_SETTINGS.minChange;
-  return { size, lang, minChange };
+  const maxWait = (MAX_WAITS as readonly number[]).includes(v.maxWait as number) ? v.maxWait! : DEFAULT_SETTINGS.maxWait;
+  return { size, lang, minChange, maxWait };
 }
 
 // localStorage can be missing or throw (private mode, blocked storage); the app works without it.

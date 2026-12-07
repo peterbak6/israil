@@ -3,13 +3,14 @@ import { DEFAULT_SETTINGS, parseSettings } from "../src/core/settings";
 
 describe("parseSettings", () => {
   it("reads valid stored settings", () => {
-    expect(parseSettings('{"size":14,"lang":"he","maxChanges":1,"minChange":5}')).toEqual({ size: 14, lang: "he", minChange: 5 });
+    expect(parseSettings('{"size":14,"lang":"he","maxChanges":1,"minChange":5,"maxWait":60}')).toEqual({ size: 14, lang: "he", minChange: 5, maxWait: 60 });
   });
   it("falls back to defaults for missing, corrupt or out-of-range values", () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings("not json")).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('{"size":99,"lang":"fr","minChange":11}')).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('{"minChange":2.5}')).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('{"maxWait":30}')).toEqual(DEFAULT_SETTINGS); // only the offered choices
     expect(parseSettings('{"lang":"off"}')).toEqual({ ...DEFAULT_SETTINGS, lang: "off" });
   });
 });

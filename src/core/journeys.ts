@@ -10,9 +10,15 @@ export const MIN_CHANGE = 0;
  * Beit She'an, which has no journey within 2). */
 export const MAX_CHANGES = 6;
 
-/** Search settings. A fixed extra margin at every change keeps the search's pruning exact. */
-export interface SearchOpts { maxChanges: number; minChange: number }
-export const DEFAULT_SEARCH: SearchOpts = { maxChanges: MAX_CHANGES, minChange: MIN_CHANGE };
+/** Longest wait at a change, in minutes: the choices in the settings and the default. A longer wait means waiting
+ * through a time without trains (night, Shabbat). Shorter limits are not offered: with them the search starts to
+ * miss trips (see searchRuns). */
+export const MAX_WAITS = [60, 90, 120] as const;
+export const MAX_WAIT = 90;
+
+/** Search settings. */
+export interface SearchOpts { maxChanges: number; minChange: number; maxWait: number }
+export const DEFAULT_SEARCH: SearchOpts = { maxChanges: MAX_CHANGES, minChange: MIN_CHANGE, maxWait: MAX_WAIT };
 
 export function runsOn(s: TService, ymd: Ymd): boolean {
   if (s.remove.includes(ymd)) return false;
@@ -91,15 +97,21 @@ function toJourney(l: Label): Journey {
 }
 
 /**
- * All journeys from `from` to `to` that leave `from` on service day `ymd` (00:00 to 24:00), with at most
- * MAX_CHANGES changes, keeping only Pareto-optimal ones (see `pareto`).
+ * All journeys from `from` to `to` that leave `from` on day `ymd` (00:00 to 24:00), keeping only Pareto-optimal
+ * ones (see `pareto`).
  *
  * For every train that can be boarded at `from`, a round-based search in the style of RAPTOR finds the earliest
- * arrival with 0, 1, 2, … changes: round 1 rides that train; each further round boards, at every station whose
- * arrival improved in the previous round, every later train (until the best arrival at the destination so far).
- * A station's arrival only counts if it beats the best arrival there so far. This pruning is exact only because
- * waiting is unlimited: with a cap on waiting, arriving later at a station could open up a train that arriving
- * earlier could not, and journeys would be lost (tests/search-completeness.test.ts checks this by brute force).
+ * arrival with 0, 1, 2, … changes: round 0 rides that train; each further round boards, at every station whose
+ * arrival improved in the previous round, the trains leaving within `maxWait` minutes. Two rules are part of the
+ * search: no station is passed twice (a train is followed only until it reaches a station already on the way), and
+ * no change waits longer than `maxWait`.
+ *
+ * A station's arrival only counts if it beats the best arrival there so far. With the wait limit this pruning is
+ * not exact: arriving later at a station can reach a train that arriving earlier cannot. Checked by brute force
+ * on all station pairs (7 Dec 2026, up to 2 changes): with 90 min it missed 12 of 54,951 trips, all at night;
+ * with 60 min and 5 min to change, none; with 30 min, 252 (so 30 is not offered). Keeping every arrival instead
+ * would be exact but took up to 2.4 s for one search. tests/search-completeness.test.ts repeats the check for
+ * some pairs.
  */
 export function searchDay(tt: Timetable, ymd: Ymd, from: string, to: string, opt: SearchOpts = DEFAULT_SEARCH): Journey[] {
   if (from === to) return [];
@@ -116,7 +128,7 @@ export function searchRuns(runs: Run[], from: string, to: string, t0: number, t1
     let marked = new Map<string, Label>(), destBest = Infinity;
     for (let q = e.p + 1; q < e.run.st.length; q++) {
       const s = e.run.st[q];
-      if (best.has(s)) continue; // a train passing a station twice: keep the first visit
+      if (best.has(s)) break; // back at a station already passed (a loop line): no further
       const l: Label = { arr: e.run.arr[q], run: e.run, i: e.p, j: q, prev: null };
       best.set(s, l.arr);
       marked.set(s, l);
@@ -127,13 +139,17 @@ export function searchRuns(runs: Run[], from: string, to: string, t0: number, t1
       for (const [x, lab] of marked) {
         if (x === to) continue;
         const es = by.get(x) ?? [];
-        for (let k = firstAtOrAfter(es, lab.arr + opt.minChange); k < es.length && es[k].dep < Math.min(destBest, horizon); k++) {
+        const last = Math.min(destBest - 1, horizon - 1, lab.arr + opt.maxWait);
+        let path: Set<string> | null = null;
+        for (let k = firstAtOrAfter(es, lab.arr + opt.minChange); k < es.length && es[k].dep <= last; k++) {
           const e2 = es[k];
           if (e2.run === lab.run) continue;
+          path ??= onPath(lab);
           for (let q = e2.p + 1; q < e2.run.st.length; q++) {
             const a = e2.run.arr[q];
             if (a >= destBest) break;
             const s = e2.run.st[q];
+            if (path.has(s)) break; // no station twice
             if (a < (best.get(s) ?? Infinity)) {
               best.set(s, a);
               next.set(s, { arr: a, run: e2.run, i: e2.p, j: q, prev: lab });
@@ -146,6 +162,13 @@ export function searchRuns(runs: Run[], from: string, to: string, t0: number, t1
     }
   }
   return pareto(found);
+}
+
+/** Every station the journey so far passes, from its first train's boarding stop. */
+function onPath(l: Label): Set<string> {
+  const s = new Set<string>();
+  for (let x: Label | null = l; x; x = x.prev) for (let q = x.i; q <= x.j; q++) s.add(x.run.st[q]);
+  return s;
 }
 
 /**
@@ -169,11 +192,12 @@ export function pareto(js: Journey[]): Journey[] {
 export interface Change { station: string; arr: number; dep: number }
 
 /**
- * Every combination of change stations that works for the journey's trains: at each change the first train must
- * reach the station before the next one leaves it (with MIN_CHANGE minutes), and the stations must come in riding
- * order. Combinations are in riding order, so the first one changes as early as possible.
+ * Every combination of change stations that works for the journey's trains under the search rules: at each change
+ * the first train reaches the station at least `minChange` and at most `maxWait` minutes before the next one leaves
+ * it, and no station is passed twice. Combinations are in riding order, so the first one changes as early as
+ * possible.
  */
-export function changeCombos(j: Journey, minChange = MIN_CHANGE): Change[][] {
+export function changeCombos(j: Journey, minChange = MIN_CHANGE, maxWait = MAX_WAIT): Change[][] {
   const runs = j.legs.map((g) => g.run);
   const from = runs[0].st[j.legs[0].i], to = runs[runs.length - 1].st[j.legs[j.legs.length - 1].j];
   const out: Change[][] = [];
@@ -185,16 +209,15 @@ export function changeCombos(j: Journey, minChange = MIN_CHANGE): Change[][] {
       const s = r.st[q];
       if (s === from || s === to) continue;
       const p = n.st.indexOf(s);
-      if (p < 0 || p === n.st.length - 1 || r.arr[q] + minChange > n.dep[p]) continue;
+      if (p < 0 || p === n.st.length - 1 || r.arr[q] + minChange > n.dep[p] || n.dep[p] - r.arr[q] > maxWait) continue;
       walk(k + 1, p, [...acc, { station: s, arr: r.arr[q], dep: n.dep[p] }]);
     }
   };
   walk(0, j.legs[0].i, []);
   // No back-and-forth: a combination that passes a station twice (riding on past a station and then back through
-  // it on the next train, e.g. on to Be'er Sheva Center and back through Be'er Sheva North) is dropped, since
-  // changing at the first visit gives the same trains and arrival. If every combination loops, all are kept.
-  const straight = out.filter((c) => !revisits(legsVia(j, c)));
-  return straight.length ? straight : out;
+  // it on the next train, e.g. on to Be'er Sheva Center and back through Be'er Sheva North) is dropped. The
+  // search only finds journeys that have at least one combination without a loop.
+  return out.filter((c) => !revisits(legsVia(j, c)));
 }
 
 /** True if the legs pass the same station twice (a change station counts once). */
@@ -253,15 +276,7 @@ export const destination = (r: Run) => r.st[r.st.length - 1];
 
 export interface PlanDay { ymd: Ymd; covered: boolean; journeys: Journey[] }
 
-/**
- * Journeys for today and tomorrow (only for days the timetable covers). Today's journeys are also checked
- * against tomorrow's: one that only gets there by waiting overnight (e.g. 23:14 → 08:44) is dropped when a
- * journey tomorrow morning arrives as early with no more changes.
- */
-export function planDays(tt: Timetable, today: Ymd, from: string, to: string, opt: SearchOpts = DEFAULT_SEARCH): PlanDay[] {
-  const days = [today, addDays(today, 1)].map((ymd) =>
-    feedCovers(tt, ymd) ? { ymd, covered: true, journeys: searchDay(tt, ymd, from, to, opt) } : { ymd, covered: false, journeys: [] });
-  const next = days[1].journeys.map((k) => ({ dep: k.dep + 1440, arr: k.arr + 1440, changes: k.changes }));
-  days[0].journeys = days[0].journeys.filter((j) => !next.some((k) => k.dep >= j.dep && k.arr <= j.arr && k.changes <= j.changes));
-  return days;
+/** Journeys for one day, if the timetable covers it. */
+export function planDay(tt: Timetable, ymd: Ymd, from: string, to: string, opt: SearchOpts = DEFAULT_SEARCH): PlanDay {
+  return feedCovers(tt, ymd) ? { ymd, covered: true, journeys: searchDay(tt, ymd, from, to, opt) } : { ymd, covered: false, journeys: [] };
 }

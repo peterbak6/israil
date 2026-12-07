@@ -14,8 +14,10 @@ following the trip.
 - **Basemap and places** (at 100% only): land, water, urban areas, roads; city and town names, bigger places first.
 - **Focus:** whatever is not part of the current selection, options or trip fades to a faint trace.
 - **Connection options** (two stations picked): drawn in the lines' colours.
-- **A picked trip:** one colour per train (blue, orange, magenta), so every change of train is a change of colour;
-  the train's pill in the list has the same colour.
+- **A picked trip:** each train in its line's colour, also on its pill in the list. A train belongs to the line
+  whose stops hold all its stops in order (the line with the fewest stops if several fit); grey if no single line
+  fits. Two trains on the same line share a colour, so changes are marked by the stations instead: stops on the
+  way are black dots with a thin white ring, origin, changes and destination white dots with a thick black ring.
 - **Position:** an arrow in the colour of the current train, pointing along the route, hollow when the real position
   is more than 1 km away. Above it only the next action: "Change at …, in 12 min", or "Arrive at … in 19 min".
 
@@ -39,8 +41,9 @@ progress ends only with **■ Stop**, or by itself 30 minutes after its schedule
 **Planning a trip.**
 
 1. **Choose** two stations: on the map, by typing (English or Hebrew), or from a favourite. Day and time default to
-   now. On the phone the map stays open after the second tap, and the timetable button pulses when trips are ready.
-2. **Pick a trip.** The list opens at the chosen time (red line), earlier trains above, departed ones greyed out.
+   now; the time is a departure time unless switched to "Arrive by". On the phone the map stays open after the second tap, and the timetable button pulses when trips are ready.
+2. **Pick a trip.** The list shows the chosen day only and opens at the chosen time (red line): with "Leave at",
+   earlier trains above and departed ones greyed out; with "Arrive by", the trips arriving in time above the line.
    Each row: departure – arrival, duration, changes, and the trains as number and destination. The map shows every
    way the listed trips go.
 3. **Choose where to change.** Every station where the trains meet in time is offered, with the minutes to change.
@@ -52,16 +55,19 @@ slider, view, page), for 12 hours. The location is never stored.
 
 ## How trips are found
 
-- **Search:** a round-based search in the style of RAPTOR finds, from every train leaving the origin, the earliest
-  arrival with 0, 1, 2, … changes. Neither changes nor waiting are capped: a cap on waiting makes this search lose
-  journeys, and some trips need three changes (Hadera East → Beit She'an).
+- **Search:** a round-based search in the style of RAPTOR finds, from every train leaving the origin on the chosen
+  day, the earliest arrival with 0, 1, 2, … changes. Changes are not capped (Hadera East → Beit She'an needs 3).
+- **Rules inside the search:** no station is passed twice (no riding on and coming back, no loops), and no change
+  waits longer than the limit in the settings (60, 90 or 120 min, default 90). A longer wait means waiting through
+  a time without trains, at night or on Shabbat. A minimum change time can be set too.
 - **Pareto filter:** a trip is dropped if another leaves no earlier, arrives no later and has no more changes.
-- **No back-and-forth:** a change that means passing a station twice (riding on to Be'er Sheva Center and back
-  through Be'er Sheva North) is not offered; changing at the first visit gives the same trains and arrival.
 - **Only scheduled times.** No platforms (not in the feed), no delays, no judgement whether a change is long
-  enough: the change time is shown, and a minimum can be set.
-- **Tests:** a brute-force search without pruning lists every trip with up to two changes on the real timetable;
-  each must be matched by a listed trip at least as good.
+  enough: the change time is shown.
+- **What it can miss:** with the wait limit, keeping only the earliest arrival at each station is not exact.
+  Compared with a brute-force search on all station pairs (up to two changes, 7 Dec 2026), it missed 12 of 54,951
+  trips with 90 min, all at night, and none with 60 min. A 30 min limit would miss 252, so it is not offered. An
+  exact search took up to 2.4 s per search, too slow for a phone.
+- **Tests:** the brute-force comparison runs for a few station pairs on the current timetable.
 
 ## Position and battery
 

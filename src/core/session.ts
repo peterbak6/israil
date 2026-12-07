@@ -7,7 +7,7 @@ export type View = { x: number; y: number; k: number };
 export interface Session {
   od: Od;
   pick: { ymd: string; key: string; combo: number } | null;
-  whenSel: { date: string | null; min: number | null };
+  whenSel: { date: string | null; min: number | null; arrive?: boolean };
   mode: "plan" | "go";
   goDate: string | null;
   /** slider value before the trip started (restored when it ends) */
@@ -35,7 +35,8 @@ export function parseSession(raw: string | null, nowMs: number): Session | null 
   const p = v.pick;
   const pick = p && isYmd(p.ymd) && typeof p.key === "string" && Number.isInteger(p.combo) ? { ymd: p.ymd, key: p.key, combo: p.combo } : null;
   const w = v.whenSel ?? {};
-  const whenSel = { date: isYmd(w.date) ? w.date : null, min: isNum(w.min) && w.min >= 0 && w.min < 1440 ? w.min : null };
+  const min = isNum(w.min) && w.min >= 0 && w.min < 1440 ? w.min : null;
+  const whenSel = { date: isYmd(w.date) ? w.date : null, min, arrive: w.arrive === true && min !== null };
   const mode = v.mode === "go" && pick ? "go" : "plan";
   const vw = v.view;
   const view = vw && isNum(vw.x) && isNum(vw.y) && isNum(vw.k) && vw.k > 0 ? { x: vw.x, y: vw.y, k: vw.k } : null;

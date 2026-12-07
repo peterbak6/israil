@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Basemap, Network, Place, Tracks } from "./data/types";
 import { loadData } from "./data/load";
 import { loadTimetable, type Timetable } from "./data/timetable";
-import { changeCombos, comboWith, legsVia, MAX_CHANGES, planDays, preferredCombo } from "./core/journeys";
-import { NetGraph, optionsOf, pieceShape, pointAlong, routeOf, snapToRoute } from "./core/route";
+import { changeCombos, comboWith, legsVia, MAX_CHANGES, planDay, preferredCombo, type Leg } from "./core/journeys";
+import { NetGraph, NO_LINE_COLOR, optionsOf, pieceShape, pointAlong, routeOf, snapToRoute } from "./core/route";
 import { loadPlanner, nextOd, savePlanner, toggleSaved, type Od } from "./core/planner";
 import { loadSession, saveSession, type View } from "./core/session";
 import { daysBetween, fmtDur, fmtTime, israelNow } from "./core/time";
@@ -49,15 +49,16 @@ export default function App() {
   // counts up when trips for newly selected stations are ready, to make the timetable button pulse (phone)
   const [pulse, setPulse] = useState(0);
   // day and time the trip list is for; null = today / now
-  const [whenSel, setWhenSel] = useState<{ date: string | null; min: number | null }>(() => {
+  // arrive: the time is an arrival time ("arrive by"), not a departure time
+  const [whenSel, setWhenSel] = useState<{ date: string | null; min: number | null; arrive?: boolean }>(() => {
     const w = restored?.whenSel, today = israelNow().date;
     // a chosen day that has passed is dropped (with its time)
-    return w && (w.date === null || w.date >= today) ? w : { date: null, min: null };
+    return w && (w.date === null || w.date >= today) ? w : { date: null, min: null, arrive: false };
   });
   // the list's day; frozen during a journey so passing midnight doesn't drop the journey
   const [goDate, setGoDate] = useState<string | null>(restored?.goDate ?? null);
   const listDate = goDate ?? whenSel.date ?? now.date;
-  const when = { date: listDate, min: whenSel.min ?? now.min, isNow: whenSel.date === null && whenSel.min === null };
+  const when = { date: listDate, min: whenSel.min ?? now.min, isNow: whenSel.date === null && whenSel.min === null, arrive: !!whenSel.arrive };
   const anim = useRef(0);
   const sim = useRef(0);
   const [simMin, setSimMin] = useState<number | null>(null);
@@ -101,6 +102,8 @@ export default function App() {
   useEffect(() => { const id = setInterval(() => setNow(israelNow()), 15000); return () => clearInterval(id); }, []);
 
   const graph = useMemo(() => (data ? new NetGraph(data.network) : null), [data]);
+  // the colour of a train's line, for the list (the map uses the same)
+  const legColor = useCallback((g: Leg) => (graph ? graph.trainColor(g) : NO_LINE_COLOR), [graph]);
   const stById = useMemo(() => new Map((data?.network.stations ?? []).map((s) => [s.id, s])), [data]);
   const name = useCallback((id: string) => {
     const s = stById.get(id);
@@ -115,10 +118,10 @@ export default function App() {
 
   // ----- planning -----
   // no limit on changes: the search stops by itself, and the Pareto filter and the no-loop rule drop needless ones
-  const opt = useMemo(() => ({ maxChanges: MAX_CHANGES, minChange: settings.minChange }), [settings.minChange]);
-  const days = useMemo(() => (tt && od.from && od.to && od.from !== od.to ? planDays(tt, listDate, od.from, od.to, opt) : null), [tt, listDate, od.from, od.to, opt]);
-  const journey = useMemo(() => (pick && days ? days.find((d) => d.ymd === pick.ymd)?.journeys.find((j) => j.key === pick.key) ?? null : null), [pick, days]);
-  const combos = useMemo(() => (journey ? changeCombos(journey, opt.minChange) : []), [journey, opt.minChange]);
+  const opt = useMemo(() => ({ maxChanges: MAX_CHANGES, minChange: settings.minChange, maxWait: settings.maxWait }), [settings.minChange, settings.maxWait]);
+  const day = useMemo(() => (tt && od.from && od.to && od.from !== od.to ? planDay(tt, listDate, od.from, od.to, opt) : null), [tt, listDate, od.from, od.to, opt]);
+  const journey = useMemo(() => (pick && day && day.ymd === pick.ymd ? day.journeys.find((j) => j.key === pick.key) ?? null : null), [pick, day]);
+  const combos = useMemo(() => (journey ? changeCombos(journey, opt.minChange, opt.maxWait) : []), [journey, opt.minChange, opt.maxWait]);
   const prefKey = `${od.from}>${od.to}`;
   const combo = pick && journey ? (pick.combo >= 0 ? pick.combo : preferredCombo(combos, store.prefs[prefKey])) : 0;
   const legs = useMemo(() => (journey ? legsVia(journey, combos[combo] ?? []) : null), [journey, combos, combo]);
@@ -127,23 +130,23 @@ export default function App() {
     ? { ...route, key: [od.from, od.to, ...legs.slice(1).map((g) => g.run.st[g.i])] } : null, [route, legs, od.from, od.to]);
   // before a trip is picked: all the ways the listed journeys go, from the timetable (not from the printed lines)
   const options = useMemo<MapJourney | null>(() => {
-    if (pick || !days || !graph || !od.from || !od.to) return null;
-    const all = days.flatMap((d) => d.journeys);
+    if (pick || !day || !graph || !od.from || !od.to) return null;
+    const all = day.journeys;
     if (!all.length) return null;
     const legsOf = (j: (typeof all)[number]) => {
-      const c = changeCombos(j, opt.minChange);
+      const c = changeCombos(j, opt.minChange, opt.maxWait);
       return legsVia(j, c[preferredCombo(c, store.prefs[prefKey])] ?? []);
     };
     const o = optionsOf(graph, all.map(legsOf));
     return { ...o, key: [od.from, od.to, ...o.changes], colorBy: "line" };
-  }, [pick, days, graph, od.from, od.to, store.prefs, prefKey, opt.minChange]);
+  }, [pick, day, graph, od.from, od.to, store.prefs, prefKey, opt.minChange, opt.maxWait]);
   const shapes = useMemo(() => (route && data ? route.pieces.map((p) => pieceShape(data.network, data.tracks, p)) : null), [route, data]);
 
   const changeOd = (next: Od) => { setOd(next); setPick(null); };
   /** Opening a favourite: a deliberate choice of both stations, so on the phone the trips page opens. (A tap on
    *  the map does not open it: the rider stays on the map to check the choice, and the timetable button pulses.) */
   const chooseOd = (next: Od) => { changeOd(next); if (next.from && next.to && next.from !== next.to) setScreen(3); };
-  const readyKey = mode === "plan" && days && od.from && od.to ? `${od.from}>${od.to}` : null;
+  const readyKey = mode === "plan" && day && od.from && od.to ? `${od.from}>${od.to}` : null;
   useEffect(() => {
     if (readyKey && !desktop && screen !== 3) setPulse((n) => n + 1);
   }, [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -284,10 +287,10 @@ export default function App() {
   }, []);
   // a restored trip that is not in the (possibly newer) timetable any more is dropped
   useEffect(() => {
-    if (!tt || !days || !pick || journey) return;
+    if (!tt || !day || !pick || journey) return;
     setPick(null);
     if (mode === "go") { setMode("plan"); setGoDate(null); endAt.current = null; }
-  }, [tt, days, pick, journey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tt, day, pick, journey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="status">Could not load data: {error}</div>;
   if (!data) return <div className="status">Loading…</div>;
@@ -337,13 +340,13 @@ export default function App() {
         ) : page === 2 ? (
           <Favorites store={store} name={name} onOpen={chooseOd} onRemove={(a, b) => setStore((s) => toggleSaved(s, { from: a, to: b }))} />
         ) : mode === "go" && legs && live && pick && page === 3 ? (
-          <JourneyPanel ymd={pick.ymd} legs={legs} name={name} leg={live.leg} onEnd={end} />
+          <JourneyPanel ymd={pick.ymd} legs={legs} name={name} leg={live.leg} onEnd={end} color={legColor} />
         ) : page === 3 ? (
           <Planner {...odProps} onOd={changeOd}
-            days={complete ? days : null} ttError={ttError} opt={opt} feedStart={tt?.feed.start ?? null} feedEnd={tt?.feed.end ?? null}
+            day={complete ? day : null} ttError={ttError} opt={opt} feedStart={tt?.feed.start ?? null} feedEnd={tt?.feed.end ?? null}
             feedPublished={tt?.feed.published ?? null} now={now} when={when}
-            onWhen={(date, min) => { setWhenSel({ date: date === now.date ? null : date, min }); setPick(null); }}
-            pick={pick && { ...pick, combo }} onPick={setPick} combos={combos} onSlot={onSlot} legs={legs} onGo={go} />
+            onWhen={(date, min, arrive = false) => { setWhenSel({ date: date === now.date ? null : date, min, arrive }); setPick(null); }}
+            pick={pick && { ...pick, combo }} onPick={setPick} combos={combos} onSlot={onSlot} legs={legs} onGo={go} color={legColor} />
         ) : null}
         <div className="credit">© 2026 Peter Bak · <a href="https://visualanalytics.co.il" target="_blank" rel="noopener">VisualAnalytics</a></div>
       </aside>

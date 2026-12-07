@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Lang } from "../data/types";
 import { MIN_CHANGE_MAX, SIZE_MAX, SIZE_MIN, type Settings } from "../core/settings";
+import { MAX_WAITS } from "../core/journeys";
 
 type Props = { settings: Settings; onChange(s: Settings): void };
 const LANGS: { v: Lang | "off"; label: string }[] = [
@@ -56,6 +57,15 @@ export function SettingsMenu({ settings, onChange }: Props) {
             <input type="range" min={0} max={MIN_CHANGE_MAX} step={1} value={settings.minChange}
               onChange={(e) => onChange({ ...settings, minChange: +e.target.value })} />
           </label>
+          <div className="field">
+            <span>Longest wait at a change</span>
+            <div className="seg" role="radiogroup" aria-label="Longest wait at a change">
+              {MAX_WAITS.map((w) => (
+                <button key={w} role="radio" aria-checked={settings.maxWait === w} className={settings.maxWait === w ? "on" : ""}
+                  onClick={() => onChange({ ...settings, maxWait: w })}>{w} min</button>
+              ))}
+            </div>
+          </div>
           <span className="m small">Saved in this browser.</span>
           {/* the documentation, in a new tab */}
           <div className="sources">

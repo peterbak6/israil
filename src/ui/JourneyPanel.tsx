@@ -11,6 +11,7 @@ type Props = {
   /** leg the user is on (from their position, or from the clock without one) */
   leg: number;
   onEnd(): void;
+  color(leg: Leg): string;
 };
 
 /** The trip in progress: its trains and stops, the current train stressed. The next action and the arrival
@@ -26,7 +27,7 @@ export function JourneyPanel(p: Props) {
         </div>
         <button className="stop" onClick={p.onEnd} aria-label="Stop the trip"><i aria-hidden="true" />Stop</button>
       </div>
-      <LegList legs={p.legs} name={p.name} highlight={p.leg} />
+      <LegList legs={p.legs} name={p.name} color={p.color} highlight={p.leg} />
     </div>
   );
 }
