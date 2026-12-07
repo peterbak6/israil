@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Basemap, Network, Place, Tracks } from "./data/types";
 import { loadData } from "./data/load";
 import { loadTimetable, type Timetable } from "./data/timetable";
-import { changeCombos, comboWith, legsVia, planDays, preferredCombo } from "./core/journeys";
+import { changeCombos, comboWith, legsVia, MAX_CHANGES, planDays, preferredCombo } from "./core/journeys";
 import { NetGraph, optionsOf, pieceShape, pointAlong, routeOf, snapToRoute } from "./core/route";
 import { loadPlanner, nextOd, savePlanner, toggleSaved, type Od } from "./core/planner";
 import { loadSession, saveSession, type View } from "./core/session";
@@ -114,7 +114,8 @@ export default function App() {
   }, [data, tt]);
 
   // ----- planning -----
-  const opt = useMemo(() => ({ maxChanges: settings.maxChanges, minChange: settings.minChange }), [settings.maxChanges, settings.minChange]);
+  // no limit on changes: the search stops by itself, and the Pareto filter and the no-loop rule drop needless ones
+  const opt = useMemo(() => ({ maxChanges: MAX_CHANGES, minChange: settings.minChange }), [settings.minChange]);
   const days = useMemo(() => (tt && od.from && od.to && od.from !== od.to ? planDays(tt, listDate, od.from, od.to, opt) : null), [tt, listDate, od.from, od.to, opt]);
   const journey = useMemo(() => (pick && days ? days.find((d) => d.ymd === pick.ymd)?.journeys.find((j) => j.key === pick.key) ?? null : null), [pick, days]);
   const combos = useMemo(() => (journey ? changeCombos(journey, opt.minChange) : []), [journey, opt.minChange]);

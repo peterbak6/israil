@@ -29,8 +29,8 @@ Dots, lines and text keep their size on screen at any zoom. The label size setti
 
 ## Interaction
 
-**Map.** Slider: schematic ⇄ geographic. Zoom 1×–8× (buttons, pinch, wheel). Pan until the network's edge
-reaches the screen's edge. Hovering a line or a station highlights it. A tap picks the nearest station within
+**Map.** Slider: schematic ⇄ geographic. Zoom 1×–8× (buttons, pinch, wheel). Pan until the outermost dot or
+label reaches the screen's edge. Hovering a line or a station highlights it. A tap picks the nearest station within
 reach of a finger, even on a line: the first is From, the second To.
 
 **Undo** (↺, the chip's ✕, double tap on empty map, Esc): unpicks the trip, else clears the stations. A trip in
@@ -53,8 +53,11 @@ slider, view, page), for 12 hours. The location is never stored.
 ## How trips are found
 
 - **Search:** a round-based search in the style of RAPTOR finds, from every train leaving the origin, the earliest
-  arrival with 0, 1 and 2 changes. Waiting is not capped, because a cap makes this search lose journeys.
+  arrival with 0, 1, 2, … changes. Neither changes nor waiting are capped: a cap on waiting makes this search lose
+  journeys, and some trips need three changes (Hadera East → Beit She'an).
 - **Pareto filter:** a trip is dropped if another leaves no earlier, arrives no later and has no more changes.
+- **No back-and-forth:** a change that means passing a station twice (riding on to Be'er Sheva Center and back
+  through Be'er Sheva North) is not offered; changing at the first visit gives the same trains and arrival.
 - **Only scheduled times.** No platforms (not in the feed), no delays, no judgement whether a change is long
   enough: the change time is shown, and a minimum can be set.
 - **Tests:** a brute-force search without pruning lists every trip with up to two changes on the real timetable;

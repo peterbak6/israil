@@ -5,10 +5,12 @@ import { addDays, weekday, type Ymd } from "./time";
  * data the app can't judge whether a change is feasible, so it lists every connection and shows the change time.
  * The user can raise it in the settings. */
 export const MIN_CHANGE = 0;
-/** Most changes in one journey, by default (the user can lower it in the settings). */
-export const MAX_CHANGES = 2;
+/** Most changes in one journey: only a safety ceiling. The rounds stop by themselves once nothing improves, the
+ * Pareto filter drops journeys with needless changes, and the network needs at most 3 (e.g. Hadera East to
+ * Beit She'an, which has no journey within 2). */
+export const MAX_CHANGES = 6;
 
-/** Search settings chosen by the user. A fixed extra margin at every change keeps the search's pruning exact. */
+/** Search settings. A fixed extra margin at every change keeps the search's pruning exact. */
 export interface SearchOpts { maxChanges: number; minChange: number }
 export const DEFAULT_SEARCH: SearchOpts = { maxChanges: MAX_CHANGES, minChange: MIN_CHANGE };
 
@@ -93,7 +95,7 @@ function toJourney(l: Label): Journey {
  * MAX_CHANGES changes, keeping only Pareto-optimal ones (see `pareto`).
  *
  * For every train that can be boarded at `from`, a round-based search in the style of RAPTOR finds the earliest
- * arrival with 0, 1 and 2 changes: round 1 rides that train; each further round boards, at every station whose
+ * arrival with 0, 1, 2, … changes: round 1 rides that train; each further round boards, at every station whose
  * arrival improved in the previous round, every later train (until the best arrival at the destination so far).
  * A station's arrival only counts if it beats the best arrival there so far. This pruning is exact only because
  * waiting is unlimited: with a cap on waiting, arriving later at a station could open up a train that arriving
@@ -188,7 +190,24 @@ export function changeCombos(j: Journey, minChange = MIN_CHANGE): Change[][] {
     }
   };
   walk(0, j.legs[0].i, []);
-  return out;
+  // No back-and-forth: a combination that passes a station twice (riding on past a station and then back through
+  // it on the next train, e.g. on to Be'er Sheva Center and back through Be'er Sheva North) is dropped, since
+  // changing at the first visit gives the same trains and arrival. If every combination loops, all are kept.
+  const straight = out.filter((c) => !revisits(legsVia(j, c)));
+  return straight.length ? straight : out;
+}
+
+/** True if the legs pass the same station twice (a change station counts once). */
+export function revisits(legs: Leg[]): boolean {
+  const seen = new Set<string>();
+  for (let k = 0; k < legs.length; k++) {
+    const g = legs[k];
+    for (let q = k === 0 ? g.i : g.i + 1; q <= g.j; q++) {
+      if (seen.has(g.run.st[q])) return true;
+      seen.add(g.run.st[q]);
+    }
+  }
+  return false;
 }
 
 /** The journey's legs when changing at the given stations. */

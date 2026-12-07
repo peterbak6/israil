@@ -97,7 +97,9 @@ export class NetworkMap {
   private placeXY: Pt[] = [];
   private cityKey = "";
   /** centre of the drawn network at the current slider value (pre-zoom): panning keeps it on screen */
-  private bounds: [number, number, number, number] = [0, 0, 0, 0]; // network box at the current t, pre-zoom
+  // each label's box relative to its station's dot, in screen pixels (labels keep their size when zooming); from the
+  // last drawing, used by the pan limit
+  private lblExt = new Map<string, { copy: string; l: number; r: number; t: number; b: number }>();
   private lastBgTap = { t: 0, x: 0, y: 0 };
   private dotXY = new Map<string, Pt>(); // each dot's screen position, as last drawn
   private panAnim = 0; // the glide of centerOnMe()
@@ -168,7 +170,6 @@ export class NetworkMap {
   // ---------- public API ----------
   setT(t: number) {
     this.t = t;
-    this.updateBounds();
     select(this.svg).call(this.zoomer.transform, this.view); // re-apply the pan limit for the new box (renders)
   }
   setSize(fs: number) {
@@ -333,7 +334,6 @@ export class NetworkMap {
     }
     this.placeXY = this.places.map((p) => fG(project(p.lon, p.lat)));
     this.cityKey = "";
-    this.updateBounds();
     select(this.svg).call(this.zoomer.transform, this.view); // re-clamp the current view to the new size
     const path = (r: Ring) => "M" + r.map(([lo, la]) => fG(project(lo, la)).map((v) => v.toFixed(1)).join(",")).join("L");
     const b = this.base;
@@ -448,7 +448,14 @@ export class NetworkMap {
           (n as SVGTSpanElement).setAttribute("y", String(p[1]));
         });
       }
-    }
+      this.lblExt.clear();
+      for (const [id, ref] of this.refs) {
+        const el = this.lblEls.get(id)!;
+        if (!el.textContent) continue;
+        const b = el.getBBox(), q = this.V(lerp(this.A.get(ref.copy)!, this.B.get(ref.copy)!, this.t));
+        this.lblExt.set(id, { copy: ref.copy, l: b.x - q[0], r: b.x + b.width - q[0], t: b.y - q[1], b: b.y + b.height - q[1] });
+      }
+    } else this.lblExt.clear();
     this.drawPills();
     this.g.land.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
     this.g.land.style.opacity = this.t >= 1 ? "1" : "0";
@@ -482,31 +489,27 @@ export class NetworkMap {
     return best;
   }
 
-  /** The network's bounding box as drawn at the current slider value (pre-zoom). */
-  private updateBounds() {
-    if (!this.A.size) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const c of this.net.copies) {
-      const p = lerp(this.A.get(c.id)!, this.B.get(c.id)!, this.t);
-      x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
-    }
-    this.bounds = [x0, y0, x1, y1];
-  }
 
-  /** Pan limit, per axis, on the network's box plus room for labels (same margins as the fit; labels keep their
-   *  screen size, so the margins are in screen pixels). Zoomed in, when the box is bigger than the screen, it can
-   *  be panned until its edge reaches the screen's edge, so every station can be reached and the network never
-   *  leaves the screen. When the box is smaller than the screen, it stays fully inside. The area under the
-   *  slider bar does not count as screen. */
+  /** Pan limit, per axis, on everything drawn: the dots and the labels' real boxes. Dots move with the zoom, labels
+   *  keep their size on screen, so each item's edge on screen is k · (its dot) + (its fixed offset in pixels). When
+   *  the content is bigger than the screen it can be panned until its outermost dot or label reaches the screen's
+   *  edge, so every label can be reached and the network never leaves the screen; when it is smaller, it stays
+   *  fully inside. The area under the slider bar does not count as screen. */
   private constrain(tr: ZoomTransform): ZoomTransform {
-    const w = this.host.clientWidth, h = this.host.clientHeight, TOP = 56, padY = 28;
-    if (!w || !h) return tr;
-    const padX = Math.max(padY, Math.min(90, w * 0.14)); // as in fitter()
-    const [x0, y0, x1, y1] = this.bounds, k = tr.k;
+    const w = this.host.clientWidth, h = this.host.clientHeight, TOP = 56, m = 6;
+    if (!w || !h || !this.A.size) return tr;
+    const k = tr.k, r = this.r() + 2;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (p: Pt, l: number, rr: number, t: number, b: number) => {
+      x0 = Math.min(x0, k * p[0] + l); x1 = Math.max(x1, k * p[0] + rr);
+      y0 = Math.min(y0, k * p[1] + t); y1 = Math.max(y1, k * p[1] + b);
+    };
+    for (const c of this.net.copies) add(lerp(this.A.get(c.id)!, this.B.get(c.id)!, this.t), -r, r, -r, r);
+    if (this.labelsOn) for (const e of this.lblExt.values()) add(lerp(this.A.get(e.copy)!, this.B.get(e.copy)!, this.t), e.l, e.r, e.t, e.b);
     const clamp = (v: number, a: number, b: number) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
-    // a: the box's near edge sits on the screen's near edge; b: its far edge on the far edge
-    const x = clamp(tr.x, padX - k * x0, w - padX - k * x1);
-    const y = clamp(tr.y, TOP + padY - k * y0, h - padY - k * y1);
+    // a: the content's near edge on the screen's near edge; b: its far edge on the far edge
+    const x = clamp(tr.x, m - x0, w - m - x1);
+    const y = clamp(tr.y, TOP + m - y0, h - m - y1);
     return x === tr.x && y === tr.y ? tr : zoomIdentity.translate(x, y).scale(k);
   }
 

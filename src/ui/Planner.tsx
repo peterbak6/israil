@@ -108,10 +108,9 @@ export function Planner(p: Props) {
             strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
         </button>
       </div>
-      {complete && (p.opt.maxChanges !== DEFAULT_SEARCH.maxChanges || p.opt.minChange !== DEFAULT_SEARCH.minChange) && (
-        // a filtered list should never be a surprise (the limits are set in the gear menu)
-        <p className="filtered">Settings: {p.opt.maxChanges === 0 ? "direct trains only" : `at most ${p.opt.maxChanges} change${p.opt.maxChanges > 1 ? "s" : ""}`}
-          {p.opt.minChange > 0 ? ` · at least ${p.opt.minChange} min to change` : ""}</p>
+      {complete && p.opt.minChange !== DEFAULT_SEARCH.minChange && (
+        // a filtered list should never be a surprise (the limit is set in the gear menu)
+        <p className="filtered">Settings: at least {p.opt.minChange} min to change</p>
       )}
       {complete && <JourneyList {...p} />}
     </div>
@@ -127,7 +126,7 @@ function JourneyList(p: Props) {
   const box = useRef<HTMLDivElement>(null), nowMark = useRef<HTMLDivElement>(null);
   // The list opens at the chosen time (or now) only when the search changes; the clock ticking does not move it,
   // and coming back to the page restores where it was scrolled.
-  const searchKey = [p.od.from, p.od.to, when.date, when.isNow ? "now" : when.min, p.opt.maxChanges, p.opt.minChange].join("|");
+  const searchKey = [p.od.from, p.od.to, when.date, when.isNow ? "now" : when.min, p.opt.minChange].join("|");
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !days) return;

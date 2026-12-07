@@ -33,6 +33,39 @@ describe("runsOn (calendar.txt and calendar_dates.txt)", () => {
   });
 });
 
+describe("no back-and-forth at a change, and no fixed limit on changes", () => {
+  const D = "20261126";
+  const wd = { WD: { days: "1111100", start: "20261125", end: "20261225", add: [], remove: [] } };
+  // a late train via Ofakim to Be'er Sheva North and Center; the next morning's train from Center north via North
+  const loop: Timetable = {
+    feed: { start: "20261125", end: "20261225", generated: "", fields: {} }, stations: {}, services: wd,
+    trips: [
+      trip("t683", "683", "WD", ["OFA 21:00", "BSN 21:19", "BSC 21:28"]),
+      trip("t20", "20", "WD", ["BSC 22:40", "BSN 22:47", "LEH 22:57"]),
+    ],
+  };
+  it("changes at Be'er Sheva North only, not by riding on to Center and back", () => {
+    const j = searchDay(loop, D, "OFA", "LEH")[0];
+    expect(j.legs.map((g) => g.run.trip.n)).toEqual(["683", "20"]);
+    expect(changeCombos(j).map((c) => c[0].station)).toEqual(["BSN"]);
+  });
+  // a chain that needs three changes (like Hadera East to Beit She'an)
+  const chain: Timetable = {
+    feed: { start: "20261125", end: "20261225", generated: "", fields: {} }, stations: {}, services: wd,
+    trips: [
+      trip("a", "1", "WD", ["HDE 07:00", "BIN 07:20"]),
+      trip("b", "2", "WD", ["BIN 07:30", "HOF 07:50"]),
+      trip("c", "3", "WD", ["HOF 08:00", "YOK 08:20"]),
+      trip("d", "4", "WD", ["YOK 08:30", "BSH 09:10"]),
+    ],
+  };
+  it("finds a journey with three changes", () => {
+    const js = searchDay(chain, D, "HDE", "BSH");
+    expect(js).toHaveLength(1);
+    expect(js[0].changes).toBe(3);
+  });
+});
+
 describe("reference case: Kfar Yehoshua → Be'er Sheva North, one change in Haifa", () => {
   const D = "20261126";
   const tt: Timetable = {

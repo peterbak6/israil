@@ -9,7 +9,6 @@ const LANGS: { v: Lang | "off"; label: string }[] = [
   { v: "off", label: "Off" },
 ];
 
-const CHANGES = [{ v: 0, label: "Direct" }, { v: 1, label: "1" }, { v: 2, label: "2" }];
 
 /** Gear button with a small panel: station-name language, label & dot size, and the trip planner's limits. */
 const DOCS = "https://github.com/peterbak6/israil/blob/main/docs";
@@ -52,15 +51,6 @@ export function SettingsMenu({ settings, onChange }: Props) {
               onChange={(e) => onChange({ ...settings, size: +e.target.value })} />
           </label>
           <div className="sep-h">Trip planner</div>
-          <div className="field">
-            <span>Most changes</span>
-            <div className="seg" role="radiogroup" aria-label="Most changes">
-              {CHANGES.map((c) => (
-                <button key={c.v} role="radio" aria-checked={settings.maxChanges === c.v} className={settings.maxChanges === c.v ? "on" : ""}
-                  onClick={() => onChange({ ...settings, maxChanges: c.v })}>{c.label}</button>
-              ))}
-            </div>
-          </div>
           <label className="field">
             <span>Time to change at least <b>{settings.minChange} min</b></span>
             <input type="range" min={0} max={MIN_CHANGE_MAX} step={1} value={settings.minChange}
