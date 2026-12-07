@@ -9,7 +9,7 @@ schematic layout in `public/data/network.json` is digitized from that map in two
 | Line colours around each circle | Automatic, with reference points picked on the image: `pipeline/sample_colors.py` | `pipeline/out/colors.json` |
 | Which circle is which station, each line's circles in order, circles to ignore or add, label sides | **By hand** (done with Claude, reviewed by Peter) | `pipeline/build_network.py`: `S`, `LINES`, `IGNORE`, `XY.update(...)`, `LBL` |
 
-Everything about trains (timetable, coordinates, track) is data and is refreshed separately; see the README.
+Everything about trains (timetable, coordinates, track) is data and is refreshed separately; see [data.md](data.md).
 
 ## Steps
 
@@ -38,7 +38,7 @@ Everything about trains (timetable, coordinates, track) is data and is refreshed
    npm test
    npm run dev                             # look at 0%, 50% and 100%, hover lines, plan a few trips
    ```
-6. Update the map's validity date in `build_network.py` (docstring and `meta.sources.schematic`) and in the README.
+6. Update the map's validity date in `build_network.py` (docstring and `meta.sources.schematic`) and in [data.md](data.md).
 
 ## Prompt
 

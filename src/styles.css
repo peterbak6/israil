@@ -104,7 +104,7 @@ main.schem { background: var(--bg); }
 .morph { position: absolute; left: 12px; right: 12px; top: 10px; z-index: 2; display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; box-shadow: 0 1px 4px rgba(0,0,0,.06); font-size: 12px; color: var(--muted); max-width: 640px; }
 .morph input { flex: 1; min-width: 80px; }
 .morph .pct { color: var(--ink); width: 40px; }
-.attrib { position: absolute; left: 8px; bottom: 6px; font-size: 10.5px; color: var(--muted); background: rgba(255,255,255,.8); padding: 1px 6px; border-radius: 3px; }
+.attrib { position: absolute; left: 8px; bottom: 6px; max-width: calc(100% - 72px); font-size: 10.5px; color: var(--muted); background: rgba(255,255,255,.8); padding: 1px 6px; border-radius: 3px; }
 .attrib a { color: inherit; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
 .zoom button { width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; background: #fff; color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
@@ -120,6 +120,11 @@ main.schem { background: var(--bg); }
 .settings .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .settings .seg button { flex: 1; border: 0; border-radius: 0; background: #fff; color: var(--ink); padding: 6px 4px; font-size: calc(13px * var(--ui-k, 1)); }
 .settings .seg button + button { border-left: 1px solid var(--line); }
+/* data sources: small, pale, below a grey line */
+.settings .sources { border-top: 1px solid var(--line); padding-top: 8px; font-size: calc(11px * var(--ui-k, 1)); color: #8a8f99; line-height: 1.35; }
+.settings .sources > div { font-weight: 600; margin-bottom: 4px; }
+.settings .sources ul { margin: 0; padding-left: 14px; display: flex; flex-direction: column; gap: 3px; }
+.settings .sources a { color: inherit; }
 .settings .seg button.on { background: var(--ink); color: #fff; }
 .small { font-size: 12px; }
 
@@ -231,6 +236,10 @@ button.stop i { width: 9px; height: 9px; background: #fff; border-radius: 1px; }
   .brand span { display: none; }
   .undo, .settings .gear { width: 46px; height: 46px; }
   .pagenav .pg { width: 48px; height: 44px; }
+  /* settings panel a little larger on phones, below the larger gear button */
+  .settings .panel { top: 52px; width: min(calc(290px * var(--ui-k, 1)), calc(100vw - 24px)); font-size: calc(14.5px * var(--ui-k, 1)); gap: 14px; }
+  .settings .seg button { font-size: calc(14.5px * var(--ui-k, 1)); padding: 8px 4px; }
+  .settings .sources { font-size: calc(12px * var(--ui-k, 1)); }
   .hdr-btns svg { width: 24px; height: 24px; }
   .jlist { margin: 0 -12px; padding: 0 12px 10px; }
 }

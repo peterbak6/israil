@@ -12,6 +12,8 @@ const LANGS: { v: Lang | "off"; label: string }[] = [
 const CHANGES = [{ v: 0, label: "Direct" }, { v: 1, label: "1" }, { v: 2, label: "2" }];
 
 /** Gear button with a small panel: station-name language, label & dot size, and the trip planner's limits. */
+const DOCS = "https://github.com/peterbak6/israil/blob/main/docs";
+
 export function SettingsMenu({ settings, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -65,6 +67,15 @@ export function SettingsMenu({ settings, onChange }: Props) {
               onChange={(e) => onChange({ ...settings, minChange: +e.target.value })} />
           </label>
           <span className="m small">Saved in this browser.</span>
+          {/* the documentation, in a new tab */}
+          <div className="sources">
+            <div>About</div>
+            <ul>
+              <li><a href={`${DOCS}/data.md`} target="_blank" rel="noopener">Data: sources and pipeline</a></li>
+              <li><a href={`${DOCS}/visualization.md`} target="_blank" rel="noopener">Visualization and interaction</a></li>
+              <li><a href={`${DOCS}/interpolation.md`} target="_blank" rel="noopener">Interpolation: schematic to track</a></li>
+            </ul>
+          </div>
         </div>
       )}
     </div>

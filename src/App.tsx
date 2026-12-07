@@ -371,9 +371,17 @@ export default function App() {
             <span>{chip}{journey ? ` · ${fmtTime(journey.dep)}` : ""}</span><b aria-hidden="true">✕</b>
           </button>
         )}
-        {/* OpenStreetMap's licence requires this credit wherever its data is shown */}
-        {t > 0 && Object.keys(data.tracks.segments).length > 0 && (
-          <div className="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+        {/* Credits for what is on screen: the Israel Railways lines map (their permission of 6 Dec 2026 asks for
+            "© רכבת ישראל") whenever its layout shows, before 100%; OpenStreetMap (its licence requires it) whenever
+            the real track shows, after 0% */}
+        {(t < 1 || Object.keys(data.tracks.segments).length > 0) && (
+          <div className="attrib">
+            {t < 1 && <span>Lines map © <bdi lang="he">רכבת ישראל</bdi> Israel Railways</span>}
+            {t < 1 && t > 0 && Object.keys(data.tracks.segments).length > 0 && <span> · </span>}
+            {t > 0 && Object.keys(data.tracks.segments).length > 0 && (
+              <span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span>
+            )}
+          </div>
         )}
         <div className="zoom">
           {/* during a trip, while the marker is shown: centre the map on it, keeping the zoom */}
