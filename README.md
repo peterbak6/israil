@@ -4,6 +4,8 @@ Israel Railways' schematic map is tidy and readable, and far from where the trac
 and the real geography on one screen and morphs between them with a slider: plan a trip on the schematic from the
 official timetable, then follow it on the real track.
 
+**Live:** [israil.visualanalytics.dev](https://israil.visualanalytics.dev)
+
 © 2026 Peter Bak · [VisualAnalytics](https://visualanalytics.co.il)
 
 ## Documentation

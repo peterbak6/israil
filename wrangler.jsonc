@@ -3,6 +3,8 @@
   "name": "israil",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
+  // the public address (also set in the dashboard); kept here so every deploy keeps it
+  "routes": [{ "pattern": "israil.visualanalytics.dev", "custom_domain": true }],
   "assets": {
     // Static files (the React app and /data/*.json) are served first; unknown paths fall back to the SPA.
     "not_found_handling": "single-page-application",
