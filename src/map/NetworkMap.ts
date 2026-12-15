@@ -64,6 +64,10 @@ export class NetworkMap {
   private tip: HTMLDivElement;
   private zoomer: ZoomBehavior<SVGSVGElement, unknown>;
   private view: ZoomTransform = zoomIdentity;
+  /** What the view is framed on while the user has not zoomed or panned: the whole network ("all", also when
+   *  the map opens) or the journey ("journey", see fitJourney). While set, every change of the slider or of the
+   *  map's size frames it again for the new layout; a zoom or pan by the user clears it. */
+  private autoFit: "all" | "journey" | null = "all";
   private A = new Map<string, Pt>();
   private B = new Map<string, Pt>();
   private t = 0;
@@ -134,7 +138,7 @@ export class NetworkMap {
       .scaleExtent([1, ZOOM_MAX])
       .clickDistance(5)
       .constrain((tr) => this.constrain(tr))
-      .on("zoom", (ev) => { this.view = ev.transform; this.render(); this.cb.onView?.({ x: ev.transform.x, y: ev.transform.y, k: ev.transform.k }); });
+      .on("zoom", (ev) => { if (ev.sourceEvent) this.autoFit = null; this.view = ev.transform; this.render(); this.cb.onView?.({ x: ev.transform.x, y: ev.transform.y, k: ev.transform.k }); });
     select(this.svg).call(this.zoomer).on("dblclick.zoom", null); // double click/tap is used to clear, not to zoom
     // A tap picks the nearest station within reach of a finger (a dot, or the bar joining a station's dots), even
     // when it lands on a line; only a tap with no station near reaches the lines and the empty map. Labels pick
@@ -164,6 +168,8 @@ export class NetworkMap {
     this.ro = new ResizeObserver(() => this.layout());
     this.ro.observe(host);
     this.layout();
+    // the labels' sizes are known after the first drawing: frame again with them
+    requestAnimationFrame(() => this.refit());
   }
 
   destroy() { this.ro.disconnect(); this.svg.remove(); this.tip.remove(); this.meLbl.remove(); }
@@ -171,7 +177,9 @@ export class NetworkMap {
   // ---------- public API ----------
   setT(t: number) {
     this.t = t;
-    select(this.svg).call(this.zoomer.transform, this.view); // re-apply the pan limit for the new box (renders)
+    // keep the network or the journey framed as the layout morphs; otherwise keep the user's view, re-applying
+    // the pan limit for the new box (both render)
+    if (!this.refit()) select(this.svg).call(this.zoomer.transform, this.view);
   }
   setSize(fs: number) {
     if (fs !== this.fs) this.textW.clear();
@@ -214,28 +222,75 @@ export class NetworkMap {
     j.pieces.forEach((_, pi) => { for (const idx of [0, S / 2, S]) ps.push(this.routePoint(pi, idx, t)); });
     const xs = ps.map((p) => p[0]), ys = ps.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const box = this.host.getBoundingClientRect(), wrap = this.host.parentElement;
-    const edge = (sel: string, f: (r: DOMRect) => number, d: number) =>
-      Array.from(wrap?.querySelectorAll(sel) ?? []).map((e) => f(e.getBoundingClientRect())).reduce((a, b) => Math.max(a, b), d);
-    const top = Math.max(56, edge(".morph, .sel-chip", (r) => r.bottom - box.top, 0));
-    const bottom = edge(".attrib", (r) => box.bottom - r.top, 0);
+    const { top, bottom } = this.insets();
     // room around the route for the end stations' name labels
     const pad = 16 + 2.2 * this.fs;
-    const k = Math.max(1, Math.min(ZOOM_MAX, (w - 2 * pad) / (x1 - x0 || 1), (h - top - bottom - 2 * pad) / (y1 - y0 || 1)));
+    const k = Math.max(this.zoomer.scaleExtent()[0], Math.min(ZOOM_MAX, (w - 2 * pad) / (x1 - x0 || 1), (h - top - bottom - 2 * pad) / (y1 - y0 || 1)));
     const x = w / 2 - k * (x0 + x1) / 2, y = top + (h - top - bottom) / 2 - k * (y0 + y1) / 2;
     select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(x, y).scale(k));
+    this.autoFit = "journey";
   }
-  zoomBy(k: number) { select(this.svg).call(this.zoomer.scaleBy, k); }
-  resetZoom() { select(this.svg).call(this.zoomer.transform, zoomIdentity); }
+  /** Zoom so the whole network fills the free part of the view, as drawn at slider value `t`: all dots and
+   *  labels in its height, all dots in its width. Names that stick out at the sides can be reached by panning
+   *  (the pan limit includes the labels); fitting them in too would shrink a tall map on a narrow screen. */
+  fitAll(t = this.t) {
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (!this.A.size || !w || !h) return;
+    const { top, bottom } = this.insets(), m = 6, r = this.r() + 2;
+    // every dot and label: a point of the layout plus its extent on the screen (labels keep their size when zooming)
+    const items: [Pt, number, number, number, number][] = [];
+    for (const c of this.net.copies) items.push([lerp(this.A.get(c.id)!, this.B.get(c.id)!, t), -r, r, -r, r]);
+    if (this.labelsOn) for (const e of this.lblExt.values()) items.push([lerp(this.A.get(e.copy)!, this.B.get(e.copy)!, t), e.l, e.r, e.t, e.b]);
+    const dots = this.net.copies.length; // the first items are the dots
+    const span = (k: number, n = items.length) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const [p, l, rr, tt, b] = items[i];
+        x0 = Math.min(x0, k * p[0] + l); x1 = Math.max(x1, k * p[0] + rr);
+        y0 = Math.min(y0, k * p[1] + tt); y1 = Math.max(y1, k * p[1] + b);
+      }
+      return { x0, x1, y0, y1 };
+    };
+    const W = w - 2 * m, H = h - top - bottom - 2 * m;
+    const fits = (k: number) => { const a = span(k), d = span(k, dots); return d.x1 - d.x0 <= W && a.y1 - a.y0 <= H; };
+    // the largest zoom at which everything fits (the span grows with the zoom)
+    let lo = 0.2, hi = ZOOM_MAX;
+    if (fits(hi)) lo = hi;
+    else for (let i = 0; i < 30; i++) { const k = (lo + hi) / 2; if (fits(k)) lo = k; else hi = k; }
+    const k = lo, b = span(k);
+    this.zoomer.scaleExtent([Math.min(1, k), ZOOM_MAX]);
+    // centred: with labels sticking out at both sides, they stick out evenly
+    const x = m + (W - (b.x1 - b.x0)) / 2 - b.x0, y = top + m + (H - (b.y1 - b.y0)) / 2 - b.y0;
+    select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(x, y).scale(k));
+    this.autoFit = "all";
+  }
+  /** Frame again what the view is framed on, if the user has not taken over; true if it did. */
+  private refit(): boolean {
+    if (this.autoFit === "all") { this.fitAll(); return true; }
+    if (this.autoFit === "journey" && this.journey) { this.fitJourney(); return true; }
+    return false;
+  }
+  /** The bars over the top of the map (slider, trip bar) and the credits line at its foot, measured. */
+  private insets() {
+    const box = this.host.getBoundingClientRect(), wrap = this.host.parentElement;
+    const edge = (sel: string, f: (r: DOMRect) => number) =>
+      Array.from(wrap?.querySelectorAll(sel) ?? []).map((e) => f(e.getBoundingClientRect())).reduce((a, b) => Math.max(a, b), 0);
+    return { top: Math.max(56, edge(".morph, .sel-chip", (r) => r.bottom - box.top)), bottom: edge(".attrib", (r) => box.bottom - r.top) };
+  }
+  zoomBy(k: number) { this.autoFit = null; select(this.svg).call(this.zoomer.scaleBy, k); }
+  /** Back to the whole network, framed (and kept framed while the slider moves). */
+  resetZoom() { this.fitAll(); }
   /** Restore a view (zoom and pan); the pan limit applies, so a view saved on another screen size is clamped. */
   setView(v: { x: number; y: number; k: number }) {
-    select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(v.x, v.y).scale(Math.max(1, Math.min(ZOOM_MAX, v.k))));
+    this.autoFit = null; // a view the user left: kept, not framed again
+    select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(v.x, v.y).scale(Math.max(this.zoomer.scaleExtent()[0], Math.min(ZOOM_MAX, v.k))));
   }
   /** Pan so the position marker is in the middle of the map (below the slider bar), keeping the zoom; a short
    *  glide. The pan limit still applies, so near the network's edge the marker may stay off centre. */
   centerOnMe() {
     const m = this.me, w = this.host.clientWidth, h = this.host.clientHeight;
     if (!m || !this.journey?.pieces[m.piece] || !w || !h) return;
+    this.autoFit = null;
     const q = this.routePoint(m.piece, m.frac * (SEGMENT_POINTS - 1)), k = this.view.k, TOP = 56;
     const x1 = w / 2 - k * q[0], y1 = TOP + (h - TOP) / 2 - k * q[1], x0 = this.view.x, y0 = this.view.y;
     const t0 = performance.now(), ms = 300;
@@ -342,7 +397,8 @@ export class NetworkMap {
     }
     this.placeXY = this.places.map((p) => fG(project(p.lon, p.lat)));
     this.cityKey = "";
-    select(this.svg).call(this.zoomer.transform, this.view); // re-clamp the current view to the new size
+    // frame again for the new size, or re-clamp the user's view to it
+    if (!this.refit()) select(this.svg).call(this.zoomer.transform, this.view);
     const path = (r: Ring) => "M" + r.map(([lo, la]) => fG(project(lo, la)).map((v) => v.toFixed(1)).join(",")).join("L");
     const b = this.base;
     this.g.land.innerHTML =

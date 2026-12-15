@@ -48,8 +48,9 @@ progress ends only with **■ Stop**, or by itself 30 minutes after its schedule
    way the listed trips go.
 3. **Choose where to change.** Every station where the trains meet in time is offered, with the minutes to change.
 4. **▶ Start.** The map zooms to the trip; once the first position is in, it glides to 100% and the arrow
-   follows the GPS. Without location the map stays as it was. The target button centres
-   the map on it.
+   follows the GPS. Without location the map stays as it was. While the slider moves, the trip stays
+   framed for the current layout, until you zoom or pan yourself. The target button centres
+   the map on the arrow.
 
 **Reopening.** After a reload or an accidental close the app returns to where it was (stations, trip, day and time,
 slider, view, page), for 12 hours. The location is never stored.

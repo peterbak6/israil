@@ -157,15 +157,13 @@ export default function App() {
     if (readyKey && !desktop && screen !== 3) setPulse((n) => n + 1);
   }, [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (screen === 3) setPulse(0); }, [screen]); // seen: no pulse when coming back to another page
-  /** Move the slider smoothly to `to` (used when a journey starts); `frame` runs at every step. */
-  const glide = (from: number, to: number, ms = 2500, frame?: (v: number) => void) => {
+  /** Move the slider smoothly to `to` (used when a journey starts). */
+  const glide = (from: number, to: number, ms = 2500) => {
     cancelAnimationFrame(anim.current);
     const t0 = performance.now();
     const step = (now: number) => {
       const u = Math.min(1, (now - t0) / ms);
-      const v = from + (to - from) * easeInOut(u);
-      setT(v);
-      frame?.(v);
+      setT(from + (to - from) * easeInOut(u));
       if (u < 1) anim.current = requestAnimationFrame(step);
     };
     anim.current = requestAnimationFrame(step);
@@ -192,7 +190,7 @@ export default function App() {
     setPos(null);
     // on route, slowly to the geographic view: once the first position is in (see the GPS effect below)
     glideOnFix.current = !SIMULATE;
-    if (SIMULATE) glide(t, 1, 2500, (v) => mapRef.current?.fitJourney(v));
+    if (SIMULATE) glide(t, 1);
     if (SIMULATE && shapes) {
       // demo: move along the route once the glide to 100% has finished
       const dep = legs[0].run.dep[legs[0].i], last = legs[legs.length - 1], arr = last.run.arr[last.j];
@@ -224,10 +222,10 @@ export default function App() {
     const id = navigator.geolocation.watchPosition(
       (p) => {
         if (glideOnFix.current) {
-          // location allowed and found: now glide to the geographic view, keeping the whole trip in view all the
-          // way (framed for each step, so the pan limit of that step applies)
+          // location allowed and found: now glide to the geographic view; the map keeps the whole trip framed all
+          // the way, unless the user has zoomed or panned
           glideOnFix.current = false;
-          glide(tNow.current, 1, 2500, (v) => mapRef.current?.fitJourney(v));
+          glide(tNow.current, 1);
         }
         setPos({ lon: p.coords.longitude, lat: p.coords.latitude });
       },
@@ -246,7 +244,7 @@ export default function App() {
     if (keepView.current) { keepView.current = false; return; }
     if (mode !== "go") { mapRef.current?.resetZoom(); return; }
     // frame the trip for the view it is shown in now (the glide, if it comes, frames it again)
-    const id = setTimeout(() => mapRef.current?.fitJourney(SIMULATE ? 1 : tNow.current), 150);
+    const id = setTimeout(() => mapRef.current?.fitJourney(tNow.current), 150);
     return () => clearTimeout(id);
   }, [mode]);
 
