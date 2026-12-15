@@ -78,6 +78,12 @@ export default function App() {
   });
   const mapRef = useRef<MapHandle>(null);
   const planT = useRef(restored?.planT ?? 0);
+  // the slider's value for callbacks (the GPS callback below)
+  const tNow = useRef(t);
+  tNow.current = t;
+  // a trip has started and the glide to the geographic view waits for the first position: if location is not
+  // allowed, the map stays as it was (the permission prompt would otherwise hide the glide)
+  const glideOnFix = useRef(false);
   const endAt = useRef<number | null>(restored?.endAt ?? null); // when a trip in progress ends by itself (minutes, the trip's day)
   const view = useRef<View | null>(restored?.view ?? null); // the map's zoom and pan, kept with the session
   const keepView = useRef(!!restored?.view); // a restored view is not replaced by the first automatic framing
@@ -180,9 +186,11 @@ export default function App() {
     setGoDate(listDate);
     setMode("go");
     if (!desktop) setScreen(1); // phone: the map page, where the marker moves
-    glide(t, 1); // on route: slowly to the geographic view
     lastPiece.current = 0;
     setPos(null);
+    // on route, slowly to the geographic view: once the first position is in (see the GPS effect below)
+    glideOnFix.current = !SIMULATE;
+    if (SIMULATE) glide(t, 1);
     if (SIMULATE && shapes) {
       // demo: move along the route once the glide to 100% has finished
       const dep = legs[0].run.dep[legs[0].i], last = legs[legs.length - 1], arr = last.run.arr[last.j];
@@ -202,6 +210,7 @@ export default function App() {
   };
   const end = () => {
     cancelAnimationFrame(anim.current); cancelAnimationFrame(sim.current); setSimMin(null);
+    glideOnFix.current = false;
     endAt.current = null; setPos(null); setMode("plan"); setGoDate(null); setT(planT.current);
   };
   // The GPS runs only during a trip and only while the map can be seen: not with the page in the background or the
@@ -211,7 +220,15 @@ export default function App() {
   useEffect(() => {
     if (!tracking || !navigator.geolocation) return;
     const id = navigator.geolocation.watchPosition(
-      (p) => setPos({ lon: p.coords.longitude, lat: p.coords.latitude }),
+      (p) => {
+        if (glideOnFix.current) {
+          // location allowed and found: now glide to the geographic view and frame the trip as it will look there
+          glideOnFix.current = false;
+          glide(tNow.current, 1);
+          mapRef.current?.fitJourney(1);
+        }
+        setPos({ lon: p.coords.longitude, lat: p.coords.latitude });
+      },
       () => setPos(null), // no position: the timetable still works, without the marker
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 },
     );
@@ -226,7 +243,8 @@ export default function App() {
   useEffect(() => {
     if (keepView.current) { keepView.current = false; return; }
     if (mode !== "go") { mapRef.current?.resetZoom(); return; }
-    const id = setTimeout(() => mapRef.current?.fitJourney(1), 150);
+    // frame the trip for the view it is shown in now (the glide, if it comes, frames it again)
+    const id = setTimeout(() => mapRef.current?.fitJourney(SIMULATE ? 1 : tNow.current), 150);
     return () => clearTimeout(id);
   }, [mode]);
 
@@ -295,7 +313,7 @@ export default function App() {
   if (error) return <div className="status">Could not load data: {error}</div>;
   if (!data) return <div className="status">Loading…</div>;
 
-  const setSlider = (v: number) => { cancelAnimationFrame(anim.current); setT(v); };
+  const setSlider = (v: number) => { cancelAnimationFrame(anim.current); glideOnFix.current = false; setT(v); };
   const complete = !!od.from && !!od.to;
   const odProps = { od, onOd: chooseOd, stations: served, name, store, onToggleSaved: () => setStore((s) => toggleSaved(s, od)) };
   // desktop: favourites until a station is picked, then the trips (and the trip in progress)

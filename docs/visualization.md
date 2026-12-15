@@ -47,7 +47,8 @@ progress ends only with **■ Stop**, or by itself 30 minutes after its schedule
    Each row: departure – arrival, duration, changes, and the trains as number and destination. The map shows every
    way the listed trips go.
 3. **Choose where to change.** Every station where the trains meet in time is offered, with the minutes to change.
-4. **▶ Start.** The map zooms to the trip and glides to 100%; the arrow follows the GPS. The target button centres
+4. **▶ Start.** The map zooms to the trip; once the first position is in, it glides to 100% and the arrow
+   follows the GPS. Without location the map stays as it was. The target button centres
    the map on it.
 
 **Reopening.** After a reload or an accidental close the app returns to where it was (stations, trip, day and time,
