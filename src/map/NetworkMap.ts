@@ -205,7 +205,8 @@ export class NetworkMap {
   }
   /** The position marker changes often (each GPS fix): only the marker and its label are redrawn. */
   setMe(m: MapMe | null) { this.me = m; this.drawMe(); }
-  /** Zoom so the whole journey fills the view (below the slider bar), as drawn at slider value `t`. */
+  /** Zoom so the whole journey fills the free part of the view, as drawn at slider value `t`. The free part is
+   *  below the bars over the top of the map (slider, trip bar) and above the credits line, both measured. */
   fitJourney(t = this.t) {
     const j = this.journey, w = this.host.clientWidth, h = this.host.clientHeight;
     if (!j || !this.A.size || !w || !h) return;
@@ -213,9 +214,15 @@ export class NetworkMap {
     j.pieces.forEach((_, pi) => { for (const idx of [0, S / 2, S]) ps.push(this.routePoint(pi, idx, t)); });
     const xs = ps.map((p) => p[0]), ys = ps.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const TOP = 56, pad = 48;
-    const k = Math.max(1, Math.min(ZOOM_MAX, (w - 2 * pad) / (x1 - x0 || 1), (h - TOP - 2 * pad) / (y1 - y0 || 1)));
-    const x = w / 2 - k * (x0 + x1) / 2, y = TOP + (h - TOP) / 2 - k * (y0 + y1) / 2;
+    const box = this.host.getBoundingClientRect(), wrap = this.host.parentElement;
+    const edge = (sel: string, f: (r: DOMRect) => number, d: number) =>
+      Array.from(wrap?.querySelectorAll(sel) ?? []).map((e) => f(e.getBoundingClientRect())).reduce((a, b) => Math.max(a, b), d);
+    const top = Math.max(56, edge(".morph, .sel-chip", (r) => r.bottom - box.top, 0));
+    const bottom = edge(".attrib", (r) => box.bottom - r.top, 0);
+    // room around the route for the end stations' name labels
+    const pad = 16 + 2.2 * this.fs;
+    const k = Math.max(1, Math.min(ZOOM_MAX, (w - 2 * pad) / (x1 - x0 || 1), (h - top - bottom - 2 * pad) / (y1 - y0 || 1)));
+    const x = w / 2 - k * (x0 + x1) / 2, y = top + (h - top - bottom) / 2 - k * (y0 + y1) / 2;
     select(this.svg).call(this.zoomer.transform, zoomIdentity.translate(x, y).scale(k));
   }
   zoomBy(k: number) { select(this.svg).call(this.zoomer.scaleBy, k); }
