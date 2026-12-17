@@ -15,14 +15,31 @@ describe("parseSettings", () => {
   });
 });
 
-import { DEFAULT_PLANNER, isSaved, nextOd, parsePlanner, toggleSaved } from "../src/core/planner";
+import { addRecent, DEFAULT_PLANNER, isSaved, nextOd, parsePlanner, recentShown, removeRecent, RECENT_MAX, toggleSaved } from "../src/core/planner";
 
 describe("planner store", () => {
   it("falls back to defaults for missing or invalid values", () => {
     expect(parsePlanner(null)).toEqual(DEFAULT_PLANNER);
     expect(parsePlanner("{oops")).toEqual(DEFAULT_PLANNER);
     expect(parsePlanner(JSON.stringify({ saved: [{ a: "BIN", b: 3 }], journeyT: 7, prefs: { "A>B": ["TAU"], x: [1] } })))
-      .toEqual({ saved: [], prefs: { "A>B": ["TAU"] } });
+      .toEqual({ saved: [], recent: [], prefs: { "A>B": ["TAU"] } });
+    expect(parsePlanner(JSON.stringify({ recent: [{ from: "BIN", to: "ASK" }, { from: "BIN", to: "BIN" }, { from: 1 }] })).recent)
+      .toEqual([{ from: "BIN", to: "ASK" }]);
+  });
+  it("keeps the latest searches, newest first, each direction on its own", () => {
+    let s = DEFAULT_PLANNER;
+    for (const [a, b] of [["BIN", "ASK"], ["ASK", "BIN"], ["TAU", "HAI"], ["BIN", "ASK"]]) s = addRecent(s, { from: a, to: b });
+    expect(s.recent).toEqual([{ from: "BIN", to: "ASK" }, { from: "TAU", to: "HAI" }, { from: "ASK", to: "BIN" }]);
+    for (let i = 0; i < 10; i++) s = addRecent(s, { from: "S" + i, to: "T" + i });
+    expect(s.recent).toHaveLength(RECENT_MAX);
+    expect(s.recent[0]).toEqual({ from: "S9", to: "T9" });
+    expect(addRecent(s, { from: "S9", to: "T9" })).toBe(s); // already on top: unchanged
+    expect(removeRecent(s, { from: "S9", to: "T9" }).recent).toHaveLength(RECENT_MAX - 1);
+  });
+  it("leaves favourites out of the history as listed", () => {
+    let s = addRecent(addRecent(DEFAULT_PLANNER, { from: "BIN", to: "ASK" }), { from: "TAU", to: "HAI" });
+    s = toggleSaved(s, { from: "ASK", to: "BIN" });
+    expect(recentShown(s)).toEqual([{ from: "TAU", to: "HAI" }]);
   });
   it("saves a search once for both directions", () => {
     const s = toggleSaved(DEFAULT_PLANNER, { from: "BIN", to: "ASK" });

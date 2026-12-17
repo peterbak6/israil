@@ -4,7 +4,7 @@ import { loadData } from "./data/load";
 import { loadTimetable, type Timetable } from "./data/timetable";
 import { changeCombos, comboWith, legsVia, MAX_CHANGES, planDay, preferredCombo, type Leg } from "./core/journeys";
 import { NetGraph, NO_LINE_COLOR, optionsOf, pieceShape, pointAlong, routeOf, snapToRoute } from "./core/route";
-import { loadPlanner, nextOd, savePlanner, toggleSaved, type Od } from "./core/planner";
+import { addRecent, loadPlanner, nextOd, removeRecent, savePlanner, toggleSaved, type Od } from "./core/planner";
 import { loadSession, saveSession, type View } from "./core/session";
 import { daysBetween, fmtDur, fmtTime, israelNow } from "./core/time";
 import { easeInOut } from "./core/geometry";
@@ -310,6 +310,18 @@ export default function App() {
     if (mode === "go") { setMode("plan"); setGoDate(null); endAt.current = null; }
   }, [tt, day, pick, journey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // History: a search counts once its timetable has been shown. On the phone that is opening the timetable page;
+  // on the desktop the list shows as soon as both stations are set, so it counts after 2 s on screen (a wrong
+  // pick changed at once does not).
+  // (before the early returns below: hooks run on every render)
+  const ttPage = desktop ? mode === "go" || !!od.from || !!od.to : screen === 3;
+  const shownKey = ttPage && od.from && od.to && od.from !== od.to && day ? `${od.from}>${od.to}` : null;
+  useEffect(() => {
+    if (!shownKey) return;
+    const [from, to] = shownKey.split(">");
+    const id = setTimeout(() => setStore((s) => addRecent(s, { from, to })), desktop ? 2000 : 0);
+    return () => clearTimeout(id);
+  }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <div className="status">Could not load data: {error}</div>;
   if (!data) return <div className="status">Loading…</div>;
 
@@ -318,6 +330,12 @@ export default function App() {
   const odProps = { od, onOd: chooseOd, stations: served, name, store, onToggleSaved: () => setStore((s) => toggleSaved(s, od)) };
   // desktop: favourites until a station is picked, then the trips (and the trip in progress)
   const page: Screen = desktop ? (mode === "go" || od.from || od.to ? 3 : 2) : screen;
+  const favProps = {
+    store, name,
+    onRemove: (a: string, b: string) => setStore((s) => toggleSaved(s, { from: a, to: b })),
+    onStar: (r: Od) => setStore((s) => toggleSaved(s, r)),
+    onForget: (r: Od) => setStore((s) => removeRecent(s, r)),
+  };
   const pages: { s: Screen; label: string }[] = [{ s: 2, label: "Favourites" }, { s: 1, label: "Map" },
     { s: 3, label: mode === "go" ? "Trip in progress" : "Timetable" }];
   // phone: swipe left/right on a page (not on the map, where dragging pans) to go to the next/previous page
@@ -353,10 +371,10 @@ export default function App() {
         {page === 2 && desktop ? (
           <>
             <OdFields {...odProps} onOd={changeOd} />
-            <Favorites store={store} name={name} onOpen={changeOd} onRemove={(a, b) => setStore((s) => toggleSaved(s, { from: a, to: b }))} />
+            <Favorites {...favProps} onOpen={changeOd} />
           </>
         ) : page === 2 ? (
-          <Favorites store={store} name={name} onOpen={chooseOd} onRemove={(a, b) => setStore((s) => toggleSaved(s, { from: a, to: b }))} />
+          <Favorites {...favProps} onOpen={chooseOd} />
         ) : mode === "go" && legs && live && pick && page === 3 ? (
           <JourneyPanel ymd={pick.ymd} legs={legs} name={name} leg={live.leg} onEnd={end} color={legColor} />
         ) : page === 3 ? (

@@ -200,6 +200,8 @@ aside { padding-bottom: 62px; }
 .favorites li { display: flex; gap: 6px; }
 button.fav { flex: 1; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; text-align: left; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: calc(14px * var(--ui-k, 1)); }
 button.unstar { width: 42px; flex: none; color: #c98a00; }
+button.star, button.forget { width: 42px; flex: none; color: var(--ink); }
+.favorites h2 + ul + h2, .favorites ul + h2 { margin-top: 10px; }
 .sel-chip { position: absolute; left: 12px; top: 58px; cursor: pointer; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 80px); background: rgba(255,255,255,.95); color: var(--ink); border: 1px solid var(--line); border-radius: 18px; padding: 5px 8px 5px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
 .sel-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sel-chip b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #eef0f3; font-size: 12px; flex: none; }

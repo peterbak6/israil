@@ -25,8 +25,8 @@ Dots, lines and text keep their size on screen at any zoom. The label size setti
 
 ## Layout
 
-- **Phone:** three pages, opened from the header: ★ Favourites, Map, 🕒 Timetable (the trip, once started).
-- **Desktop:** the map always visible; beside it the favourites while nothing is picked, the trips once a station
+- **Phone:** three pages, opened from the header: ★ Favourites (with the recent searches), Map, 🚆 Timetable (the trip, once started).
+- **Desktop:** the map always visible; beside it the favourites and recent searches while nothing is picked, the trips once a station
   is.
 
 ## Interaction
@@ -40,7 +40,7 @@ progress ends only with **■ Stop**, or by itself 30 minutes after its schedule
 
 **Planning a trip.**
 
-1. **Choose** two stations: on the map, by typing (English or Hebrew), or from a favourite. Day and time default to
+1. **Choose** two stations: on the map, by typing (English or Hebrew), or from a favourite or a recent search. Day and time default to
    now; the time is a departure time unless switched to "Arrive by". On the phone the map stays open after the second tap, and the timetable button pulses when trips are ready.
 2. **Pick a trip.** The list shows the chosen day only and opens at the chosen time (red line): with "Leave at",
    earlier trains above and departed ones greyed out; with "Arrive by", the trips arriving in time above the line.
